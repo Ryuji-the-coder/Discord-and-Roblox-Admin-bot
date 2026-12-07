@@ -1,17 +1,21 @@
-# Dungeons Cafe bot: setup
+# Roblox admin bot: setup
 
 Takes about 15 minutes. You need your Mac, your Discord server, and the login for your Roblox **bot** account.
 
-There are 3 things to paste into `settings.txt`. Everything else is done for you.
+There are 4 things to paste into `settings.txt`. Everything else is optional.
+
+Every gap you need to fill in is marked `<<< FILL IN`.
 
 ---
 
-## Step 1: Unzip and check Node.js
+## Step 1: Download and check Node.js
 
-1. Double-click `dungeons-cafe-bot-v8.zip`. You get a folder called `dungeons-cafe-bot`.
-2. Drag that folder somewhere permanent, e.g. **Documents**.
-3. Open **Terminal** (press Cmd+Space, type `Terminal`, press Return).
-4. Type `node -v` and press Return.
+1. On this project's GitHub page, click the green **Code** button, then **Download ZIP**.
+2. Double-click the zip in **Downloads**. Inside the folder you get, find the **Discord Bot** folder. This is your bot folder.
+3. Drag the bot folder somewhere permanent, e.g. **Documents**.
+4. In the bot folder, rename `settings-template.txt` to `settings.txt`: click its name once, press Return, type `settings.txt`, press Return. If the Mac asks, click **Use .txt**.
+5. Open **Terminal** (press Cmd+Space, type `Terminal`, press Return).
+6. Type `node -v` and press Return.
    - It shows `v18` or higher: carry on to Step 2.
    - It shows "command not found" or a lower number: go to https://nodejs.org, click the **LTS** download, run the installer, then quit and reopen Terminal.
 
@@ -23,12 +27,12 @@ There are 3 things to paste into `settings.txt`. Everything else is done for you
 
 1. Go to https://discord.com/developers/applications and log in.
 2. Click **New Application** (top right).
-3. Type a name, e.g. `Dungeons Cafe Staff`. Tick the box. Click **Create**.
+3. Type a name, e.g. `My Group Staff`. Tick the box. Click **Create**.
 4. Left menu: click **Installation**. Under **Install Link**, choose **None**. Click **Save Changes**.
 5. Left menu: click **Bot**. Switch **Public Bot** OFF. Click **Save Changes**.
    (This stops anyone else adding your bot to their server.)
 6. Still on the **Bot** page: click **Reset Token**, then **Yes, do it!**. Enter your password if asked. Click **Copy**.
-7. In the `dungeons-cafe-bot` folder, double-click `settings.txt`. It opens in TextEdit.
+7. In the bot folder, double-click `settings.txt`. It opens in TextEdit.
 8. Click right after `DISCORD_TOKEN=` and paste (Cmd+V).
 
 > Reusing a bot application from an older bot? That works, but stop the old bot program first. Two programs on one token overwrite each other's slash commands.
@@ -56,7 +60,7 @@ Roblox will not let an account kick group members without it.
 ### 3B. Give the bot account's rank the right permissions
 
 1. Log in to roblox.com as the **group owner**.
-2. Left menu: **Communities**. Click **Dungeons Cafe**.
+2. Left menu: **Communities**. Click your group.
 3. Click the **⋯** button, then **Configure Community**, then **Roles**.
 4. Click the rank the bot account holds.
 5. Switch on the permissions for: **changing members' ranks**, **kicking (removing) members**, **banning members**, **accepting join requests** and **viewing the audit log**. (Roblox's exact wording changes from time to time.)
@@ -80,6 +84,13 @@ The bot can only manage members ranked **below** its own rank, so put the bot ac
 > **Treat the cookie like a password.** Anyone who has it can use the bot account. Never post `settings.txt` or a screenshot of it.
 >
 > The cookie stops working if you log that session out, change the bot account's password, or run the bot from a different country or VPN than the one you copied it in. When that happens the bot says "The Roblox login has expired". Fix: repeat 3C and restart the bot.
+
+### 3D. Copy your group ID
+
+1. Go to https://www.roblox.com and open your group's page.
+2. Look at the web address at the top. The number in it is your group ID, e.g. `roblox.com/communities/1234567/My-Group`.
+3. In `settings.txt`, paste it right after `ROBLOX_GROUP_ID=`.
+4. In TextEdit click **File**, then **Save**.
 
 ---
 
@@ -116,7 +127,7 @@ Save the file (**File**, then **Save**).
 
 1. Open **Terminal**.
 2. Type `cd ` (the letters c, d, then a space). Do not press Return yet.
-3. Drag the `dungeons-cafe-bot` folder from Finder onto the Terminal window. Now press Return.
+3. Drag the bot folder from Finder onto the Terminal window. Now press Return.
 4. Type `npm install` and press Return. Wait for it to finish (first time only).
 5. Type `npm start` and press Return.
 6. You should see a line starting `Roblox:  logged in as` with your bot account's name and rank.
@@ -145,7 +156,7 @@ You need two things from Roblox (a Universe ID and an API key) and one script in
 ### 6A. Copy your experience's Universe ID
 
 1. Go to https://create.roblox.com and log in with the account that owns or manages the game.
-2. If the game belongs to your group: click the creator name at the top left and choose **Dungeons Cafe**.
+2. If the game belongs to your group: click the creator name at the top left and choose your group.
 3. Click **Creations**.
 4. Hover over your experience, click the **⋯** button, then **Copy Universe ID**.
 5. In `settings.txt`, paste right after `ROBLOX_UNIVERSE_ID=`.
@@ -207,7 +218,7 @@ Do this in **every** game listed above.
 
 1. Open the game in **Roblox Studio**.
 2. Right-click **ServerScriptService**, click **Insert from File…**, choose `AdminPanel.rbxmx`.
-3. Double-click **AdminPanel**. Check the line `local OWNER_USER_IDS = { 480235948 }` holds your Roblox user ID. (You always get the panel.)
+3. Double-click **AdminPanel**. Put your Roblox user ID inside the brackets on the line `local OWNER_USER_IDS = { }`, e.g. `{ 123456789 }`, and your group ID after `local GROUP_ID =`. (You always get the panel.)
 4. Make sure the game also has **GameModeration** (Step 6C). Warnings and announcements need it.
 5. **File**, then **Game Settings**, then **Security**: switch on **Enable Studio Access to API Services** (so you can test in Studio). Click **Save**.
 6. Press **Play**. A blue **ADMIN** button appears on the middle-left. Click it to see the panel, then press **Stop**.
@@ -284,17 +295,17 @@ Add-ons are extra features you switch on in the dashboard. They are all **off** 
 | Tickets | `/ticket` makes a private channel for support, ban appeals or reports | Give the bot **Manage Channels**. Switch on **Message Content Intent** (below) |
 | Welcome messages | Welcome post, optional DM and a starter role for new members | Switch on **Server Members Intent** (below) |
 | Weekly highlights | Posts top hosts, most time on shift, top points and promotions once a week | Pick a channel, a day and a time |
-| Cafe points for working shifts | Gives cafe points to staff who worked a shift, when it's concluded | Replace **PointsAndRanks** in Dungeons cafe! with the new one, and switch on shift attendance too |
+| Cafe points for working shifts | Gives cafe points to staff who worked a shift, when it's concluded | Replace **PointsAndRanks** in your cafe game with the new one, and switch on shift attendance too |
 | Daily backups (built in, on) | Copies the `data` folder into `backups` once a day, keeping the newest 14 | Nothing |
 | Health alerts (built in, on) | Tells you in the log channel (and by DM) if the Roblox cookie or API key stops working | Optional: put your Discord user ID in Settings to get a DM |
 
 **Changing roles and channels without editing settings.txt:** log in as the owner (the DASHBOARD_USERNAME account), open **Add-ons**, and use **Roles and channels** for the server picked at the top of the menu. You can change the mod, ranking and host roles, the log and announcement channels, the session reminder channel and the shift and training ping roles. Once you save, the dashboard's values are used straight away (no restart) and those lines in settings.txt are ignored. **Go back to settings.txt** undoes it. Your token, cookie and API key always stay in settings.txt.
 
-**Using the bot in a second server (e.g. Dungeons Cafe HR):**
+**Using the bot in a second server (e.g. an HR server):**
 1. On the dashboard, open **Add-ons**. In the **Discord servers** card, click **Add the bot to another server**. Pick your HR server and click **Authorise**.
 2. Press **Refresh**. Switch the HR server **On** in the list.
-3. A **Discord server** picker appears at the top of the menu. Pick **Dungeons Cafe HR**.
-4. In **Roles and channels for Dungeons Cafe HR**, tick the HR server's moderator roles (and ranking/host roles), pick a log channel and an announcement channel, and click **Save roles and channels**.
+3. A **Discord server** picker appears at the top of the menu. Pick your HR server.
+4. In **Roles and channels for** your HR server, tick the HR server's moderator roles (and ranking/host roles), pick a log channel and an announcement channel, and click **Save roles and channels**.
 5. Turn on the add-ons you want there (each server has its own). For moderator and senior roles, use **Roblox rank → Discord role sync**: type the rank number where moderators start, pick the role, and do the same for seniors.
 6. In the HR server: **Server Settings > Roles**, drag the bot's role above the roles it gives.
 
@@ -315,7 +326,7 @@ If you switch an add-on on before doing this, the bot still starts; the dashboar
 So the bot starts by itself when the Mac turns on, and restarts if it crashes:
 
 1. Stop the bot in Terminal if it's running (click the window, press Ctrl+C), then close Terminal.
-2. In Finder, open the `dungeons-cafe-bot` folder.
+2. In Finder, open the bot folder.
 3. Double-click **Start bot automatically.command**.
 4. If macOS says it can't be opened: right-click it, click **Open**, then **Open** again. (Or System Settings > Privacy & Security, scroll down, click **Open Anyway**.)
 5. A window says `Done!`. Press any key to close it.
@@ -325,7 +336,7 @@ From now on:
 - To see what the bot is saying, double-click **Show bot messages.command**. Closing that window does not stop the bot.
 - After changing `settings.txt`, double-click **Start bot automatically.command** again to restart the bot.
 - To go back to starting it yourself, double-click **Stop automatic start.command**.
-- Keep these files inside the `dungeons-cafe-bot` folder. If you move the folder, double-click **Start bot automatically.command** again.
+- Keep these files inside the bot folder. If you move the folder, double-click **Start bot automatically.command** again.
 
 ---
 
@@ -689,7 +700,7 @@ Everything is in the **Admin log**, and failed logins with an expired temporary 
 If you've switched on more than one Discord server (for example your HR server) on the **Add-ons** page:
 
 1. Open **Announcements**.
-2. Under **Discord server**, pick the server, for example **Dungeons Cafe HR**.
+2. Under **Discord server**, pick the server, for example your HR server.
 3. **Discord: post in** now lists that server's channels. Pick one.
 4. Type the message and tap **Post in chosen channel**. The "Are you sure?" message names the server.
 

@@ -15,11 +15,11 @@ There is one gap to fill: which ranks are in the shop and what they cost.
 
 ## Step 1: Find your rank numbers
 
-1. Go to https://www.roblox.com/communities/12281789 and log in as the group owner.
+1. Go to your group's page on roblox.com and log in as the group owner.
 2. Click the **⋯** button, then **Configure Community**, then **Roles**.
 3. Click each role you want in the shop and note its **Rank** number (1 to 254).
 
-Only pick ranks **below** your bot account's rank, and not your protected ranks (200, 254, 255). The bot refuses those.
+Only pick ranks **below** your bot account's rank, and not your protected ranks (the ones in `PROTECTED_RANKS`). The bot refuses those.
 
 ## Step 2: Add the script
 

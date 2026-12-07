@@ -1931,7 +1931,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           if (!bk.listBackups().some((b) => (b.name || b) === name)) return send(res, 400, { error: 'Pick a backup from the list.' });
           const made = bk.restoreBackup(name);
           record(account.name, 'Backup restored', `${name} (a copy of the data from before was saved as ${made})`);
-          const auto = process.env.XPC_SERVICE_NAME === 'com.dungeonscafe.bot';
+          const auto = process.env.XPC_SERVICE_NAME === 'com.robloxadminbot.bot';
           send(res, 200, { ok: true, message: auto ? 'Restored. The bot is restarting now: refresh this page in about a minute.' : 'Restored. The bot is stopping now: start it again (double-click Start bot automatically.command), then refresh this page.' });
           setTimeout(() => process.exit(75), 600); // automatic start brings it back
           return undefined;
@@ -2003,7 +2003,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         if (!account.owner) return send(res, 403, { error: 'Only the owner account can export everything.' });
         record(account.name, 'Exported everything', 'Zip download');
         const zip = require('./dash/export').buildExport(ctx, { adminLogCsv: adminLog.csv(adminLog.filter(activity, {}).reverse()), historyCsv: historyCsv(ctx), extras, signins });
-        return send(res, 200, zip, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="dungeons-cafe-export-${new Date().toISOString().slice(0, 10)}.zip"` });
+        return send(res, 200, zip, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="admin-bot-export-${new Date().toISOString().slice(0, 10)}.zip"` });
       }
       if (route === '/api/export/history.csv' && req.method === 'GET') {
         if (!can(account, 'lists')) return send(res, 403, { error: "Your dashboard account can't export records." });

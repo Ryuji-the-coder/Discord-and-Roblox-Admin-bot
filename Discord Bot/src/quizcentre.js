@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Quiz Centre add-on for the Dungeons Cafe bot.
+ * Quiz Centre add-on for the bot.
  *
  *  - Blacklist: saved in data/quiz-blacklist.json and copied into every group game's
  *    data store (QuizBlacklist / list). The Quiz Centre game reads it and kicks anyone listed.

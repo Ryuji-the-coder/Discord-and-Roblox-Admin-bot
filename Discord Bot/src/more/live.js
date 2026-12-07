@@ -9,9 +9,9 @@ const C = require('../staffplus/common');
 const { ms } = require('./store');
 
 const { esc, DAY } = C;
-const LIVE_STORE = 'DungeonsCafe_Live';
-const ORDERS_STORE = 'DungeonsCafe_Orders';
-const PRACTICE_STORE = 'DungeonsCafe_Practice';
+const LIVE_STORE = 'AdminBot_Live';
+const ORDERS_STORE = 'AdminBot_Orders';
+const PRACTICE_STORE = 'AdminBot_Practice';
 
 const parse = (v) => {
   if (v && typeof v === 'object') return v;

@@ -4,7 +4,7 @@
  * Hosting shifts and training sessions.
  *
  * Used by /host in Discord and by the dashboard. One call:
- *   1. shows an announcement in your main game ("Ethan is hosting a shift!"),
+ *   1. shows an announcement in your main game ("Alex is hosting a shift!"),
  *   2. posts in your Discord announcements channel, pinging a role if you set one.
  */
 

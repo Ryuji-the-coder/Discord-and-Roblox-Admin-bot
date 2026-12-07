@@ -55,7 +55,7 @@ function copyOffsite(made, { icloud = false, copyTo = '', keep = 14, home = os.h
   if (icloud) {
     const cloud = iCloudDir(home);
     if (!fs.existsSync(cloud)) results.push({ where: 'iCloud Drive', ok: false, error: "iCloud Drive isn't switched on for this Mac (System Settings > your name > iCloud > iCloud Drive)" });
-    else targets.push(['iCloud Drive', path.join(cloud, 'Dungeons Cafe bot backups')]);
+    else targets.push(['iCloud Drive', path.join(cloud, 'Roblox admin bot backups')]);
   }
   if (copyTo) {
     const dir = copyTo.replace(/^~(?=$|\/)/, home);

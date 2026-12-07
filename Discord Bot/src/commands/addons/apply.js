@@ -9,7 +9,7 @@ module.exports = {
   addon: 'applications',
   data: new SlashCommandBuilder()
     .setName('apply')
-    .setDescription('Apply to join the Dungeons Cafe staff team')
+    .setDescription('Apply to join the staff team')
     .setContexts(InteractionContextType.Guild),
 
   async execute(interaction, ctx) {

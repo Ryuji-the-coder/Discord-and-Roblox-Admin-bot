@@ -1,0 +1,103 @@
+# ====================================================================
+#  BOT SETTINGS
+#
+#  1. Rename this file to  settings.txt  (it must sit next to package.json).
+#  2. Paste each value straight after the = sign. No quotes, no spaces.
+#  3. Lines starting with # are notes. The bot ignores them.
+#
+#  NEVER share settings.txt or upload it anywhere. It holds your
+#  passwords. (.gitignore already keeps it off GitHub.)
+#
+#  Lines marked <<< FILL IN (required) must be filled in.
+#  Everything else is optional: leave it empty to keep it switched off.
+#  START-HERE.md explains where to find each value, step by step.
+# ====================================================================
+
+
+# ---------- REQUIRED -------------------------------------------------
+
+# <<< FILL IN (required)   START-HERE.md, Step 2A
+# Your Discord bot's token (Developer Portal > your app > Bot > Reset Token).
+DISCORD_TOKEN=
+
+# <<< FILL IN (required)   START-HERE.md, Step 2B
+# Right-click your server's icon > Copy Server ID.
+DISCORD_SERVER_ID=
+
+# <<< FILL IN (required)   START-HERE.md, Step 3C
+# The Roblox bot account's .ROBLOSECURITY cookie. One long line starting _|WARNING:
+ROBLOX_COOKIE=
+
+# <<< FILL IN (required)   START-HERE.md, Step 3D
+# The number in your group's web address.
+ROBLOX_GROUP_ID=
+
+
+# ---------- OPTIONAL: staff roles and channels (Step 4) -------------
+
+# The Roblox bot account's user ID. Lets the bot check it logged in as the right account.
+BOT_ACCOUNT_USER_ID=
+
+# Discord role IDs that can use the ranking commands. Separate several with commas.
+RANKING_ROLE_IDS=
+
+# Discord role IDs that can also kick and ban from the group.
+GROUP_MOD_ROLE_IDS=
+
+# Channel ID where every action is logged.
+LOG_CHANNEL_ID=
+
+# Channel ID that /announce posts to.
+ANNOUNCEMENT_CHANNEL_ID=
+
+# Rank numbers the bot must never touch, e.g. 200,254,255
+PROTECTED_RANKS=
+
+
+# ---------- OPTIONAL: shifts and training sessions -------------------
+
+# Discord role IDs that can host shifts and training sessions.
+HOST_ROLE_IDS=
+
+# Role to ping when a shift or a training session is announced.
+SHIFT_PING_ROLE_ID=
+TRAINING_PING_ROLE_ID=
+
+# Staff channel where claimed staff are pinged 20 minutes before their session.
+SESSION_REMINDER_CHANNEL_ID=
+
+# Universe IDs of your training game and Quiz Centre game.
+TRAINING_UNIVERSE_ID=
+QUIZ_UNIVERSE_ID=
+
+
+# ---------- OPTIONAL: game commands (Step 6) -------------------------
+# Fill in BOTH the API key and the Universe ID to switch the /game commands on.
+
+ROBLOX_API_KEY=
+ROBLOX_UNIVERSE_ID=
+
+# Every other game that should get the moderator list. Separate with commas.
+ROBLOX_GAME_UNIVERSE_IDS=
+
+
+# ---------- OPTIONAL: web dashboard (Step 8) -------------------------
+# The dashboard stays off until DASHBOARD_PASSWORD is set (8+ characters).
+
+DASHBOARD_USERNAME=
+DASHBOARD_PASSWORD=
+
+# Empty = 3000.
+DASHBOARD_PORT=
+
+# yes = phones and other devices on your Wi-Fi can open it (password must be 12+ characters).
+DASHBOARD_ON_NETWORK=
+
+# The address staff open the dashboard at, e.g. your Tailscale link. Empty = worked out automatically.
+DASHBOARD_URL=
+
+
+# ---------- OPTIONAL: translation add-on ----------------------------
+
+# A free key from deepl.com/pro-api
+DEEPL_API_KEY=

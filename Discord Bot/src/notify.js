@@ -5,7 +5,7 @@
 const { EmbedBuilder, escapeMarkdown } = require('discord.js');
 const { COLORS, safeText } = require('./util');
 
-/** The moderator's name as it appears in a DM, e.g. "Ethan". */
+/** The moderator's name as it appears in a DM, e.g. "Alex". */
 function modName(interaction) {
   const display = interaction.member && interaction.member.displayName;
   return escapeMarkdown(String(display || interaction.user.username || interaction.user.tag));

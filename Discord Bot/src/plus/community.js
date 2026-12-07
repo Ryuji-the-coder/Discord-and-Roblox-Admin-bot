@@ -8,7 +8,7 @@ const { UserError } = require('../errors');
 const { ps, newId } = require('./store');
 
 const { esc, DAY } = C;
-const EVENTS_STORE = 'DungeonsCafe_Events'; // the game reads "specials" and "lock" from here
+const EVENTS_STORE = 'AdminBot_Events'; // the game reads "specials" and "lock" from here
 
 // ---------------------------------------------------------------- advent calendar
 

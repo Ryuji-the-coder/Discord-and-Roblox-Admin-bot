@@ -285,7 +285,7 @@ async function postBirthdays(ctx, client, now = Date.now()) {
     ids.push(id);
   }
   if (!ids.length) return [];
-  await C.post(client, s.channelId, { content: `🎂 Happy birthday ${ids.map((id) => `<@${id}>`).join(', ')}! Have a wonderful day from everyone at Dungeons Cafe. ☕`, allowedMentions: { users: ids, parse: [] } });
+  await C.post(client, s.channelId, { content: `🎂 Happy birthday ${ids.map((id) => `<@${id}>`).join(', ')}! Have a wonderful day from everyone here. ☕`, allowedMentions: { users: ids, parse: [] } });
   if (s.roleId && guild) {
     for (const id of ids) {
       const m = await guild.members.fetch(id).catch(() => null);
@@ -366,7 +366,7 @@ async function checkMilestones(ctx, client, guild) {
 
 // ---------------------------------------------------------------- booster perks
 
-const BOOSTER_STORE = 'DungeonsCafe_Boosters'; // must match BoosterPerks in the game
+const BOOSTER_STORE = 'AdminBot_Boosters'; // must match BoosterPerks in the game
 
 async function syncBoosters(ctx, client, guild) {
   if (!ctx.addons.enabled('boosters') || !guild) return null;

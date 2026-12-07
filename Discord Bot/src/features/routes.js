@@ -465,7 +465,7 @@ async function exportCsv(env, body, POST, reply) {
   const text = await ex.build(env.ctx);
   const date = new Date().toISOString().slice(0, 10);
   env.record(env.account.name, 'Downloaded a spreadsheet', ex.label);
-  return reply(200, text, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="dungeons-cafe-${ex.label}-${date}.csv"` });
+  return reply(200, text, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="admin-bot-${ex.label}-${date}.csv"` });
 }
 
 const HANDLERS = {

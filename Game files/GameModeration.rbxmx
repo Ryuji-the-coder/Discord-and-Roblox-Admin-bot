@@ -235,10 +235,10 @@ local function shutdown(data)
 end
 
 -- Staff-only mode -----------------------------------------------------------------
--- Turned on and off by /gamelock (or the dashboard). Saved in the "DungeonsCafe_Events"
+-- Turned on and off by /gamelock (or the dashboard). Saved in the "AdminBot_Events"
 -- data store too, so new servers know about it. Staff = this group rank number or higher.
 
-local EVENTS_STORE_NAME = "DungeonsCafe_Events" -- must match the Discord bot
+local EVENTS_STORE_NAME = "AdminBot_Events" -- must match the Discord bot
 local lockState = { on = false }
 
 local function validLock(data)

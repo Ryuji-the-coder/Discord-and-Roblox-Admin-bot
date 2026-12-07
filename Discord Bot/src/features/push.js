@@ -115,7 +115,7 @@ class PushStore {
       if (!only && this.isQuiet(s.account)) continue; // quiet hours (a test still goes through)
       try {
         await wp.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url }), {
-          vapidDetails: { subject: this.subject || 'mailto:dungeons-cafe-dashboard@example.com', publicKey: this.keys.publicKey, privateKey: this.keys.privateKey },
+          vapidDetails: { subject: this.subject || 'mailto:admin-bot-dashboard@example.com', publicKey: this.keys.publicKey, privateKey: this.keys.privateKey },
           TTL: 6 * 3600,
           timeout: 10_000,
         });

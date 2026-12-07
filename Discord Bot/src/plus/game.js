@@ -8,7 +8,7 @@ const { ps, newId } = require('./store');
 const { SHUTDOWN_PRESETS, COUNTDOWNS } = require('../shutdownPresets');
 
 const { DAY } = C;
-const EVENTS_STORE = 'DungeonsCafe_Events';
+const EVENTS_STORE = 'AdminBot_Events';
 const WARN_MINUTES = [10, 5, 1];
 const BELOW = { 10: 5, 5: 1, 1: 0 }; // each warning is sent while the time left is between it and the next one
 
