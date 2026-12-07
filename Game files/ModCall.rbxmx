@@ -27,7 +27,7 @@ local WEBHOOK_URL = "PASTE_WEBHOOK_URL_HERE"
 
 -- Optional: Discord roles to ping on every mod call. Empty brackets = no ping.
 -- To ping your two mod roles, put their IDs inside the brackets like this
--- (keep each ID in quotes):   { "1519080728648880268", "1519081347409383716" }
+-- (keep each ID in quotes):   { "123456789012345678", "234567890123456789" }
 local PING_ROLE_IDS = {}
 
 -- Optional: only needed if reports arrive from Studio but NOT from the real

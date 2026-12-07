@@ -1,6 +1,6 @@
 #!/bin/bash
 # Stops the bot and stops it starting by itself. Use "npm start" in Terminal again afterwards.
-LABEL="com.dungeonscafe.bot"
+LABEL="com.robloxadminbot.bot"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null
 rm -f "$PLIST"

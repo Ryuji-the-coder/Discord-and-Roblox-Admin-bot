@@ -388,7 +388,7 @@ async function welcomeNewStaff(ctx, client, p) {
   const list = onboardingStatus(ctx, p.id).items.map((i) => `${i.ok ? '✅' : '⬜'} ${i.label}`).join('\n');
   if (menteeDiscord) {
     await C.dm(client, menteeDiscord, {
-      embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle('Welcome to the Dungeons Cafe staff team! ☕').setDescription(`${mentor ? `Your mentor is **${esc(mentor.name)}**${mentorDiscord ? ` (<@${mentorDiscord}>)` : ''}. They're there to help with any questions.\n\n` : ''}Your first steps:\n${list}\n\nType \`/staff onboarding\` any time to see your progress.`)],
+      embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle('Welcome to the staff team! ☕').setDescription(`${mentor ? `Your mentor is **${esc(mentor.name)}**${mentorDiscord ? ` (<@${mentorDiscord}>)` : ''}. They're there to help with any questions.\n\n` : ''}Your first steps:\n${list}\n\nType \`/staff onboarding\` any time to see your progress.`)],
       components: [C.row(C.btn(`ao|mentors|rules|${p.id}`, "I've read the rules", C.ButtonStyle.Primary), ...(mentor ? [C.btn(`ao|mentors|met|${p.id}`, "I've said hi to my mentor", C.ButtonStyle.Secondary)] : []))],
     });
   }
@@ -404,7 +404,7 @@ async function askExitFeedback(ctx, client, p) {
   const d = C.discordOf(root, p.id);
   if (!d) return false;
   return C.dm(client, d, {
-    embeds: [new C.EmbedBuilder().setColor(C.COLORS.neutral).setTitle('Thanks for your time on the team').setDescription("You're no longer on the Dungeons Cafe staff team. If you have a minute, we'd love to know how it went, what was good and what we could do better. It's completely optional.")],
+    embeds: [new C.EmbedBuilder().setColor(C.COLORS.neutral).setTitle('Thanks for your time on the team').setDescription("You're no longer on the staff team. If you have a minute, we'd love to know how it went, what was good and what we could do better. It's completely optional.")],
     components: [C.row(C.btn(`ao|modtools|exit|${p.id}`, 'Share feedback', C.ButtonStyle.Primary))],
   });
 }

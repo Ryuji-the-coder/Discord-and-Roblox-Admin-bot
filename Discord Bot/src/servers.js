@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * More than one Discord server (e.g. Dungeons Cafe and Dungeons Cafe HR).
+ * More than one Discord server (e.g. a main server and an HR server).
  *
  * The main server comes from DISCORD_SERVER_ID in settings.txt. Admins switch on
  * extra servers on the dashboard (Add-ons page, "Discord servers"). Each extra

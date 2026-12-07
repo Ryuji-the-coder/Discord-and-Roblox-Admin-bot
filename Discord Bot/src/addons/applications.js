@@ -142,7 +142,7 @@ async function decide(anyCtx, client, id, accept, by, note = '') {
   const user = client && client.users ? await client.users.fetch(item.discordId).catch(() => null) : null;
   if (user) {
     await user.send(accept
-      ? `🎉 Your ${item.title.toLowerCase()} for Dungeons Cafe was **accepted**!${item.note ? `\n${item.note}` : ''}\nA manager will be in touch with what happens next.`
+      ? `🎉 Your ${item.title.toLowerCase()} was **accepted**!${item.note ? `\n${item.note}` : ''}\nA manager will be in touch with what happens next.`
       : `Thank you for your ${item.title.toLowerCase()}. Unfortunately it wasn't accepted this time.${item.note ? `\n${item.note}` : ''}${s.cooldownDays ? `\nYou can apply again in ${s.cooldownDays} days.` : ''}`).catch(() => {});
   }
   return item;

@@ -71,7 +71,7 @@ module.exports = {
       // Role sync add-on: give their rank's Discord role straight away
       let roles = '';
       if (ctx.addons && ctx.servers) {
-        // Role sync add-on: roles in every server where it's on (e.g. Dungeons Cafe and HR)
+        // Role sync add-on: roles in every server where it's on (e.g. a main server and an HR server)
         const { syncEverywhere } = require('../../addons/roleSync');
         const all = await syncEverywhere(ctx, interaction.client, interaction.user.id).catch(() => []);
         const done = all.filter((r) => r.added.length || r.nickname);

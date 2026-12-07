@@ -1,12 +1,12 @@
 #!/bin/bash
-# Double-click this once. From then on the Dungeons Cafe bot starts by itself
+# Double-click this once. From then on the bot starts by itself
 # when this Mac turns on (or you log in), and starts again if it ever crashes.
 # You don't need to keep a Terminal window open any more.
 # To undo it, double-click "Stop automatic start.command".
 
 cd "$(dirname "$0")" || exit 1
 BOT_DIR="$(pwd)"
-LABEL="com.dungeonscafe.bot"
+LABEL="com.robloxadminbot.bot"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 finish() { echo; read -n 1 -s -r -p "Press any key to close this window."; echo; exit "$1"; }
@@ -20,7 +20,7 @@ if [ -z "$NODE" ]; then
   finish 1
 fi
 if [ ! -f "$BOT_DIR/settings.txt" ] || [ ! -f "$BOT_DIR/src/index.js" ]; then
-  echo "This file must stay inside the dungeons-cafe-bot folder (next to settings.txt)."
+  echo "This file must stay inside the bot folder (next to settings.txt)."
   finish 1
 fi
 if [ ! -d "$BOT_DIR/node_modules" ]; then

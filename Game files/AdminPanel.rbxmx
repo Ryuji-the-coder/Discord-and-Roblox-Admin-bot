@@ -22,12 +22,14 @@
 -- SETTINGS
 ------------------------------------------------------------------------------
 
--- Always moderators, whatever the list says. Check this is your Roblox user ID.
-local OWNER_USER_IDS = { 480235948 }
+-- <<< FILL IN (required)
+-- Your Roblox user ID goes inside the brackets, e.g. { 123456789 }.
+-- People listed here always get the panel, whatever the moderator list says.
+local OWNER_USER_IDS = { }
 
 -- Optional: also give the panel to group members at this rank or higher.
 -- 0 = switched off (only the moderator list and OWNER_USER_IDS).
-local GROUP_ID = 12281789
+local GROUP_ID = 0 -- <<< FILL IN: your group ID (the number in your group's web address)
 local MIN_GROUP_RANK = 0
 
 -- Optional: a Discord webhook URL to log every panel action (like Mod Call).

@@ -33,7 +33,7 @@
 -- Configure > Roles page). Example: 5 = rank 5 and above are staff.
 local STAFF_MIN_RANK = 0
 
-local GROUP_ID = 12281789
+local GROUP_ID = 0 -- <<< FILL IN: your group ID (the number in your group's web address)
 local TILL_SCRIPT_NAME = "CafeTillSystem"
 
 -- Customers waiting: an order that's been paid but not finished for this many
@@ -73,11 +73,11 @@ local PRACTICE_BUTTON_HEIGHT = 34 -- pixels from halfway down the left edge
 ------------------------------------------------------------------------------
 
 -- Must match the Discord bot. Do not change.
-local LIVE_STORE = "DungeonsCafe_Live"
-local ORDERS_STORE = "DungeonsCafe_Orders"
-local LOYALTY_STORE = "DungeonsCafe_Loyalty"
-local PRACTICE_STORE = "DungeonsCafe_Practice"
-local EVENTS_STORE = "DungeonsCafe_Events"
+local LIVE_STORE = "AdminBot_Live"
+local ORDERS_STORE = "AdminBot_Orders"
+local LOYALTY_STORE = "AdminBot_Loyalty"
+local PRACTICE_STORE = "AdminBot_Practice"
+local EVENTS_STORE = "AdminBot_Events"
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")

@@ -121,7 +121,7 @@ function showMustChange() {
 /** The welcome message with a temporary password, ready to send by email, Messages, WhatsApp... */
 function welcomeText(w) {
   const until = new Date(w.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const place = w.group || 'Dungeons Cafe';
+  const place = w.group || 'group';
   return [
     w.reset ? `Hi ${w.name}, here are your new login details for the ${place} staff dashboard:` : `Hi ${w.name}, welcome to the ${place} staff dashboard! Here are your login details:`,
     '',

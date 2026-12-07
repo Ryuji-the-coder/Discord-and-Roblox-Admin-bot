@@ -49,7 +49,7 @@ local ONE_RANK_AT_A_TIME = true
 local MIN_SECONDS_BETWEEN_POINTS = 15
 
 -- Your group, and the name of the till script in ServerScriptService.
-local GROUP_ID = 12281789
+local GROUP_ID = 0 -- <<< FILL IN: your group ID (the number in your group's web address)
 local TILL_SCRIPT_NAME = "CafeTillSystem"
 
 -- The name shown on the leaderboard (top right).
@@ -533,7 +533,7 @@ end)
 -- Earning points from the till ----------------------------------------------------------------
 
 -- Points boosts (e.g. double points weekends), set from Discord or the dashboard.
-local EVENTS_STORE = "DungeonsCafe_Events" -- must match the Discord bot
+local EVENTS_STORE = "AdminBot_Events" -- must match the Discord bot
 local eventsStore = DataStoreService:GetDataStore(EVENTS_STORE)
 local boost = { x = 1, untilTime = 0, label = "" }
 

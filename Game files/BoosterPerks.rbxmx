@@ -5,7 +5,7 @@
 			<bool name="Disabled">false</bool>
 			<token name="RunContext">0</token>
 			<ProtectedString name="Source"><![CDATA[--[[
-	BoosterPerks (Dungeons Cafe)
+	BoosterPerks
 	Gives people who boost the Discord server a "Server Booster" tag over their head
 	and in chat, while they boost. The Discord bot keeps the list up to date
 	(Booster perks add-on). Players must have linked their Roblox account with /verify.
@@ -26,7 +26,7 @@ local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 local RunService = game:GetService("RunService")
 
-local STORE_NAME = "DungeonsCafe_Boosters" -- must match the bot
+local STORE_NAME = "AdminBot_Boosters" -- must match the bot
 local store = DataStoreService:GetDataStore(STORE_NAME)
 local boosters = {} -- [userId] = true
 

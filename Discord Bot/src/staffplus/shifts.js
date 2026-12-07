@@ -42,7 +42,7 @@ const icsText = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').rep
 function calendarFor(ctx, robloxId, now = Date.now()) {
   const root = C.rootOf(ctx);
   const me = { id: Number(robloxId) };
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dungeons Cafe//Shifts//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Dungeons Cafe shifts', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Roblox Admin Bot//Shifts//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Staff shifts', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
   for (const slot of root.schedule ? root.schedule.upcoming(now) : []) {
     let role = null;
     if (samePerson(slot.host, me)) role = 'host';
@@ -52,11 +52,11 @@ function calendarFor(ctx, robloxId, now = Date.now()) {
     const label = LABEL[slot.type] || 'Session';
     lines.push(
       'BEGIN:VEVENT',
-      `UID:${slot.id}-${robloxId}@dungeonscafe`,
+      `UID:${slot.id}-${robloxId}@robloxadminbot`,
       `DTSTAMP:${icsDate(now)}`,
       `DTSTART:${icsDate(slot.at)}`,
       `DTEND:${icsDate(slot.at + 60 * 60_000)}`,
-      `SUMMARY:${icsText(`Dungeons Cafe ${label.toLowerCase()} (${ROLE_NAMES[role]})`)}`,
+      `SUMMARY:${icsText(`Staff ${label.toLowerCase()} (${ROLE_NAMES[role]})`)}`,
       `DESCRIPTION:${icsText(`You're the ${ROLE_NAMES[role].toLowerCase()}.${slot.note ? ` ${slot.note}` : ''} Can't make it? Use /unclaim or /shift swap in Discord.`)}`,
       'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Shift soon', 'TRIGGER:-PT30M', 'END:VALARM',
       'END:VEVENT',

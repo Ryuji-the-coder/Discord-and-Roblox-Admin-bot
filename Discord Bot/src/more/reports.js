@@ -71,7 +71,7 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
     if (busy.length) lines.push(`**🖥️ Dashboard:** ${busy.slice(0, 5).map((b) => `${esc(b.who)} ${b.count}${b.failed ? ` (${b.failed} failed)` : ''}`).join(', ')}`);
   }
   ms(ctx).save();
-  const e = new C.EmbedBuilder().setColor(C.COLORS.info).setTitle(`📊 Your week at Dungeons Cafe`).setDescription(lines.join('\n')).setFooter({ text: `${C.dayText(since)} to ${C.dayText(now)}` });
+  const e = new C.EmbedBuilder().setColor(C.COLORS.info).setTitle(`📊 Your week on the team`).setDescription(lines.join('\n')).setFooter({ text: `${C.dayText(since)} to ${C.dayText(now)}` });
   const ids = new Set(String(s.extraIds || '').split(/[\s,]+/).filter((x) => /^\d{15,25}$/.test(x)));
   if (typeof root.ownerDiscordId === 'function' && root.ownerDiscordId()) ids.add(root.ownerDiscordId());
   let sent = 0;
@@ -217,7 +217,7 @@ function currentBoost(ctx, now = Date.now()) {
   return null;
 }
 
-const POINTS_STORE = 'DungeonsCafe_Events'; // must match PointsAndRanks in the game
+const POINTS_STORE = 'AdminBot_Events'; // must match PointsAndRanks in the game
 
 /** Tells the games the current boost, and announces it when it starts. */
 async function syncBoost(ctx, client, now = Date.now()) {
@@ -258,7 +258,7 @@ async function statusData(ctx, now = Date.now()) {
   const next = (root.schedule ? root.schedule.upcoming(now) : []).filter((x) => x.type === 'shift').slice(0, 3).map((x) => x.at);
   const info = await root.roblox.getGroupInfo().catch(() => null);
   const boost = currentBoost(ctx, now);
-  return { name: s.title || (info && info.name) || 'Dungeons Cafe', open: players > 0, players, games, nextShifts: next, groupMembers: info ? info.memberCount : null, discordInvite: s.discordInvite || '', boost: boost ? boost.label : null, message: s.message || '', updated: now };
+  return { name: s.title || (info && info.name) || 'Our group', open: players > 0, players, games, nextShifts: next, groupMembers: info ? info.memberCount : null, discordInvite: s.discordInvite || '', boost: boost ? boost.label : null, message: s.message || '', updated: now };
 }
 
 function statusPage(d) {

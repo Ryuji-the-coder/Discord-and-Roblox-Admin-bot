@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Dungeons Cafe">
+<meta name="apple-mobile-web-app-title" content="Staff Dashboard">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" href="/icon-192.png" type="image/png">
@@ -390,7 +390,7 @@
               <span class="muted">Quick picks:</span>
               <button type="button" class="chip" data-dmtitle="Message from the staff team">Message from the staff team</button>
               <button type="button" class="chip" data-dmtitle="Message from {me}">Message from {me}</button>
-              <button type="button" class="chip" data-dmtitle="Message from {me} (Dungeons Cafe staff)">Message from {me} (Dungeons Cafe staff)</button>
+              <button type="button" class="chip" data-dmtitle="Message from {me} (staff team)">Message from {me} (staff team)</button>
             </div>
             <p class="small muted">You can use <code>{me}</code> for your Roblox name, <code>{player}</code> for theirs and <code>{date}</code> for today's date. Your title is remembered for next time.</p>
             <p class="small">Preview: <strong id="aDmPreview"></strong></p>
@@ -737,7 +737,7 @@
       <p id="addonsNote" class="warn-note" hidden></p>
       <section id="serversCard" class="card spaced-bottom" hidden>
         <h3>Discord servers</h3>
-        <p class="muted small">Switch on another server (for example Dungeons Cafe HR) to use the bot there too. Each server gets its own mod roles, channels and add-ons. Pick a server at the top of the menu to set it up.</p>
+        <p class="muted small">Switch on another server (for example an HR server) to use the bot there too. Each server gets its own mod roles, channels and add-ons. Pick a server at the top of the menu to set it up.</p>
         <ul id="serverList" class="list"></ul>
         <p class="small"><a id="serverInvite" target="_blank" rel="noopener">Add the bot to another server</a>, then press Refresh.</p>
       </section>
@@ -1393,7 +1393,7 @@
       <div class="grid spaced edit-only">
         <section class="card" data-hub="rules"><h3>📖 Rules (for /rule)</h3><label class="field">One rule per line<textarea id="hubRules" rows="8"></textarea></label><div class="buttons"><button type="button" id="hubRulesSave">Save rules</button></div></section>
         <section class="card" data-hub="questions"><h3>🧠 Knowledge check questions</h3>
-          <p class="small muted">One per line: the question, then the right answer first, then wrong answers, split with |. Add "why: ..." at the end to explain. Example:<br><code>What do you say first? | Welcome to Dungeons Cafe! | What do you want? | Nothing | why: Always greet customers</code></p>
+          <p class="small muted">One per line: the question, then the right answer first, then wrong answers, split with |. Add "why: ..." at the end to explain. Example:<br><code>What do you say first? | Welcome to the cafe! | What do you want? | Nothing | why: Always greet customers</code></p>
           <label class="field">Questions<textarea id="hubQuestions" rows="6"></textarea></label>
           <div class="buttons"><button type="button" id="hubQuestionsSave">Save questions</button><button type="button" id="hubAskNow">Ask one now</button></div>
           <ul id="hubQuiz" class="list"></ul>
@@ -1606,7 +1606,7 @@
           <div class="buttons spaced"><button id="noticeSave" type="button" class="primary">Post notice</button></div>
           <p id="noticeSeen" class="muted small"></p>
           <h4>Login page message</h4>
-          <p class="muted small">Shows on the login page, e.g. "Staff only. Ask Ethan for an account."</p>
+          <p class="muted small">Shows on the login page, e.g. "Staff only. Ask Alex for an account."</p>
           <div class="row"><input id="loginMsgText" maxlength="200" aria-label="Login page message"><button id="loginMsgSave" type="button">Save</button></div>
           <h4>Useful links on the home page</h4>
           <p class="muted small">Up to 12. Everyone sees them on Overview. Addresses must start with https://</p>

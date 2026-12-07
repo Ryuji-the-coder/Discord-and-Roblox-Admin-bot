@@ -132,7 +132,7 @@ const ADDONS = {
     shared: true, // one setting for every Discord server
     title: 'Cafe points for working shifts',
     about: 'When a shift or training is concluded, staff who were in the game for long enough get cafe points. Points reach them the next time they are in the cafe (straight away if they are in it now).',
-    needs: 'Needs the new PointsAndRanks in Dungeons cafe! and the shift attendance add-on.',
+    needs: 'Needs the new PointsAndRanks in your cafe game and the shift attendance add-on.',
     commands: [],
     defaults: { shiftPoints: 10, trainingPoints: 10, hostBonus: 5, minMinutes: 15, staffOnly: true },
     fields: [
@@ -153,7 +153,7 @@ const ADDONS = {
     defaults: { keep: 14, icloud: false, copyTo: '' },
     fields: [
       { key: 'keep', type: 'number', min: 1, max: 90, label: 'Backups to keep' },
-      { key: 'icloud', type: 'toggle', label: 'Also copy each backup to iCloud Drive', help: 'Into a "Dungeons Cafe bot backups" folder in iCloud Drive, so the backups survive if this Mac breaks. iCloud Drive must be on (System Settings > your name > iCloud > iCloud Drive).' },
+      { key: 'icloud', type: 'toggle', label: 'Also copy each backup to iCloud Drive', help: 'Into a "Roblox admin bot backups" folder in iCloud Drive, so the backups survive if this Mac breaks. iCloud Drive must be on (System Settings > your name > iCloud > iCloud Drive).' },
       { key: 'copyTo', type: 'text', max: 300, label: 'Or copy them to this folder (optional)', help: 'The full path of another folder, e.g. a USB drive: /Volumes/MyDrive/Bot backups. Leave empty if you only want iCloud.' },
     ],
   },

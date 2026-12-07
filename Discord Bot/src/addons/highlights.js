@@ -13,7 +13,7 @@ async function buildHighlights(ctx, client, now = Date.now()) {
   const since = now - WEEK;
   const e = new EmbedBuilder()
     .setColor(COLORS.info)
-    .setTitle('☕ Dungeons Cafe: this week\'s highlights')
+    .setTitle('☕ This week\'s highlights')
     .setDescription(`${new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} to ${new Date(now).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`)
     .setTimestamp(now);
 

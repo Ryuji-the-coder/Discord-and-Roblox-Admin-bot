@@ -32,7 +32,7 @@ function buildExport(ctx, { activity = [], adminLogCsv = null, historyCsv = null
   if (extras) add('team-to-do.csv', [['Task', 'Who', 'Due', 'Done', 'Added by'], ...extras.todos.map((t) => [t.text, t.who, iso(t.due), t.done ? 'yes' : 'no', t.by])]);
   if (signins) add('sign-ins.csv', [['When (UTC)', 'Account', 'What', 'Device', 'New device', 'Two-step', 'Details'], ...signins.items.map((x) => [iso(x.at), x.who, x.kind, x.device, x.newDevice ? 'yes' : '', x.twoStep ? 'yes' : '', x.note])]);
   if (adminLogCsv) files.push({ name: 'admin-log.csv', data: adminLogCsv });
-  files.push({ name: 'README.txt', data: `Dungeons Cafe export, ${new Date().toUTCString()}\r\n\r\nEach file opens in Excel, Numbers or Google Sheets. Times are UTC.\r\nThis export never includes settings.txt, passwords, login sessions, the Roblox cookie or API keys.\r\n` });
+  files.push({ name: 'README.txt', data: `Admin bot export, ${new Date().toUTCString()}\r\n\r\nEach file opens in Excel, Numbers or Google Sheets. Times are UTC.\r\nThis export never includes settings.txt, passwords, login sessions, the Roblox cookie or API keys.\r\n` });
   return makeZip(files);
 }
 
