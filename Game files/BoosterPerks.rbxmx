@@ -1,0 +1,175 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXBOOSTERPERKS00000000000000000000001">
+		<Properties>
+			<string name="Name">BoosterPerks</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	BoosterPerks (Dungeons Cafe)
+	Gives people who boost the Discord server a "Server Booster" tag over their head
+	and in chat, while they boost. The Discord bot keeps the list up to date
+	(Booster perks add-on). Players must have linked their Roblox account with /verify.
+
+	Put this script in ServerScriptService. Nothing to fill in, unless you want to
+	change the words or colour below.
+]]
+
+------------------------------------------------------------------ SETTINGS
+local TAG_TEXT = "Server Booster"            -- shown over their head
+local CHAT_TAG = "[Booster]"                  -- shown before their name in chat
+local TAG_COLOUR = Color3.fromRGB(244, 127, 255) -- Discord Nitro pink
+local SHOW_OVER_HEAD = true
+local CHECK_EVERY = 120                       -- seconds between checks of the list
+------------------------------------------------------------------ END OF SETTINGS
+
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
+
+local STORE_NAME = "DungeonsCafe_Boosters" -- must match the bot
+local store = DataStoreService:GetDataStore(STORE_NAME)
+local boosters = {} -- [userId] = true
+
+-- The chat tag is shown by the BoosterPerksClient script, which each player gets a copy of.
+local clientTemplate = script:WaitForChild("BoosterPerksClient")
+clientTemplate.Disabled = true
+
+local function giveClient(player)
+	local playerGui = player:WaitForChild("PlayerGui", 30)
+	if not playerGui or playerGui:FindFirstChild("BoosterPerksGui") then return end
+	local holder = Instance.new("ScreenGui")
+	holder.Name = "BoosterPerksGui"
+	holder.ResetOnSpawn = false
+	local client = clientTemplate:Clone()
+	client:SetAttribute("ChatTag", CHAT_TAG)
+	client:SetAttribute("TagColour", TAG_COLOUR)
+	client.Disabled = false
+	client.Parent = holder
+	holder.Parent = playerGui
+end
+
+local function addHeadTag(player, character)
+	if not SHOW_OVER_HEAD then return end
+	local head = character:WaitForChild("Head", 10)
+	if not head or head:FindFirstChild("BoosterTag") then return end
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "BoosterTag"
+	gui.Size = UDim2.fromOffset(160, 26)
+	gui.StudsOffset = Vector3.new(0, 2.6, 0)
+	gui.AlwaysOnTop = false
+	gui.MaxDistance = 60
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = "\u{2B50} " .. TAG_TEXT
+	label.TextColor3 = TAG_COLOUR
+	label.TextStrokeTransparency = 0.4
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.Parent = gui
+	gui.Parent = head
+end
+
+local function removeHeadTag(character)
+	local head = character and character:FindFirstChild("Head")
+	local tag = head and head:FindFirstChild("BoosterTag")
+	if tag then tag:Destroy() end
+end
+
+local function apply(player)
+	local isBooster = boosters[player.UserId] == true
+	if player:GetAttribute("ServerBooster") ~= isBooster then
+		player:SetAttribute("ServerBooster", isBooster)
+	end
+	if player.Character then
+		if isBooster then
+			task.spawn(addHeadTag, player, player.Character)
+		else
+			removeHeadTag(player.Character)
+		end
+	end
+end
+
+local function readList()
+	local ok, data = pcall(function()
+		return store:GetAsync("list")
+	end)
+	if not ok then
+		warn("[BoosterPerks] Couldn't read the booster list: " .. tostring(data))
+		return false
+	end
+	local fresh = {}
+	if type(data) == "table" and type(data.ids) == "table" then
+		for _, id in ipairs(data.ids) do
+			local n = tonumber(id)
+			if n then fresh[n] = true end
+		end
+	end
+	boosters = fresh
+	return true
+end
+
+Players.PlayerAdded:Connect(function(player)
+	player.CharacterAdded:Connect(function(character)
+		if boosters[player.UserId] then addHeadTag(player, character) end
+	end)
+	task.spawn(giveClient, player)
+	apply(player)
+end)
+
+if RunService:IsStudio() then
+	print("[BoosterPerks] Running. In Studio, the list only loads if 'Enable Studio Access to API Services' is on.")
+end
+
+readList()
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(giveClient, p)
+	apply(p)
+end
+
+while true do
+	task.wait(CHECK_EVERY)
+	if readList() then
+		for _, p in ipairs(Players:GetPlayers()) do apply(p) end
+	end
+end
+]]></ProtectedString>
+		</Properties>
+		<Item class="LocalScript" referent="RBXBOOSTERPERKS00000000000000000000002">
+			<Properties>
+				<string name="Name">BoosterPerksClient</string>
+				<bool name="Disabled">false</bool>
+				<ProtectedString name="Source"><![CDATA[--[[
+	BoosterPerksClient: puts the booster tag before booster names in chat.
+	Leave it inside BoosterPerks: the server script gives every player a copy.
+]]
+
+local Players = game:GetService("Players")
+
+local TextChatService = game:GetService("TextChatService")
+local tagText = "[Booster]"
+local colour = Color3.fromRGB(244, 127, 255)
+
+local settings = script:GetAttribute("ChatTag")
+if type(settings) == "string" and settings ~= "" then tagText = settings end
+local c = script:GetAttribute("TagColour")
+if typeof(c) == "Color3" then colour = c end
+
+local hex = string.format("#%02X%02X%02X", math.floor(colour.R * 255), math.floor(colour.G * 255), math.floor(colour.B * 255))
+
+-- Note: Roblox lets only one script use OnIncomingMessage. If another chat-tag
+-- script in your game also uses it, whichever runs last wins.
+TextChatService.OnIncomingMessage = function(message)
+	local source = message.TextSource
+	if not source then return nil end
+	local player = Players:GetPlayerByUserId(source.UserId)
+	if not player or player:GetAttribute("ServerBooster") ~= true then return nil end
+	local props = Instance.new("TextChatMessageProperties")
+	props.PrefixText = string.format('<font color="%s">%s</font> %s', hex, tagText, message.PrefixText)
+	return props
+end
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>

@@ -1,0 +1,18 @@
+{
+  "name": "dungeons-cafe-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Discord bot: Roblox group ranking, group kick/ban, and Discord moderation",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1",
+    "qrcode": "^1.5.4",
+    "web-push": "^3.6.7"
+  }
+}

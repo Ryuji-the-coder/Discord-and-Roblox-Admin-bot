@@ -1,0 +1,1065 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXPOINTSRANKS0000000000000000000001">
+		<Properties>
+			<string name="Name">PointsAndRanks</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	POINTS AND RANK SHOP  (server script)
+
+	* Cashiers earn points when an order is paid at the till.
+	* Kitchen staff earn points when they finish an order on the Kitchen Tablet.
+	* Players spend points in the Rank Shop to claim a group rank. Your Discord
+	  bot promotes them automatically (usually within 30 seconds).
+
+	Put this script in ServerScriptService (next to CafeTillSystem) and keep its
+	child script "PointsAndRanksClient" inside it.
+]]
+
+------------------------------------------------------------------------------
+-- SETTINGS
+------------------------------------------------------------------------------
+
+-- <<< FILL IN (required)
+-- The ranks players can claim, and what each costs in points.
+-- Rank = the rank NUMBER from your group's Roles page (1-254).
+-- The rank names are read from your group automatically.
+-- Add or remove lines freely. Example:
+--   { Rank = 10, Cost = 50 },
+--   { Rank = 20, Cost = 150 },
+local RANK_REWARDS = {
+	{ Rank = 0, Cost = 0 },
+	{ Rank = 0, Cost = 0 },
+	{ Rank = 0, Cost = 0 },
+}
+
+-- Points for each order.
+local POINTS_FOR_PAID_ORDER = 1 -- the cashier, when the customer pays
+local POINTS_FOR_FINISHED_ORDER = 1 -- the kitchen staff member who finishes it
+
+-- true  = claiming a rank spends the points.
+-- false = points are a milestone; claiming keeps them.
+local SPEND_POINTS = true
+
+-- true = players must claim ranks in order (no skipping ranks).
+local ONE_RANK_AT_A_TIME = true
+
+-- Stops people farming points with fake orders: the least time (seconds)
+-- between two point awards for the same staff member.
+local MIN_SECONDS_BETWEEN_POINTS = 15
+
+-- Your group, and the name of the till script in ServerScriptService.
+local GROUP_ID = 12281789
+local TILL_SCRIPT_NAME = "CafeTillSystem"
+
+-- The name shown on the leaderboard (top right).
+local POINTS_NAME = "Points"
+
+-- How high the RANK SHOP button sits on the left edge, in pixels from halfway
+-- down. Negative numbers move it up, positive numbers move it down.
+local BUTTON_HEIGHT = -18
+
+-- Who sees the RANK SHOP button: players at this group rank number or higher
+-- (rank numbers are on your group's Configure > Roles page). 0 = everyone.
+-- Example: 2 = only Barista (rank 2) and above.
+local SHOP_MIN_RANK = 0
+
+------------------------------------------------------------------------------
+-- You do not need to change anything below this line.
+------------------------------------------------------------------------------
+
+-- Must match the Discord bot. Do not change.
+local POINTS_STORE = "CafePoints_v1"
+local CLAIMS_STORE = "RankClaims_v1"
+local TOPIC = "DiscordModeration"
+
+local DataStoreService = game:GetService("DataStoreService")
+local GroupService = game:GetService("GroupService")
+local HttpService = game:GetService("HttpService")
+local MessagingService = game:GetService("MessagingService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local IS_STUDIO = RunService:IsStudio()
+local CHECK_SECONDS = 30
+local SAVE_SECONDS = 60
+
+local pointsStore = DataStoreService:GetDataStore(POINTS_STORE)
+-- Points the Discord bot gives (e.g. for working a shift) wait here until the player is in the cafe.
+local GIFT_STORE = "CafePointGifts_v1" -- must match the Discord bot
+local giftStore = DataStoreService:GetDataStore(GIFT_STORE)
+local claimsStore = DataStoreService:GetDataStore(CLAIMS_STORE)
+local clientTemplate = script:WaitForChild("PointsAndRanksClient")
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = "RankShopEvent"
+remote.Parent = ReplicatedStorage
+
+-- Rewards -------------------------------------------------------------------------------
+
+local rewards = {} -- sorted by rank: { rank, cost, name }
+
+-- Reads one RANK_REWARDS line. Accepts { Rank = 10, Cost = 50 }, { rank = "10", cost = "50" },
+-- { Rank = "Barista", Cost = 50 } (a rank name from your group) and { 10, 50 }.
+local function readReward(key, reward)
+	local rank, cost
+	if type(reward) == "table" then
+		rank = reward.Rank or reward.rank or reward.RANK or reward.Role or reward.role or reward[1]
+		cost = reward.Cost or reward.cost or reward.COST or reward.Points or reward.points or reward.Price or reward.price or reward[2]
+	elseif type(key) == "number" or (type(key) == "string" and not tonumber(key)) then
+		-- written as [10] = 50 or Barista = 50
+		rank, cost = key, reward
+	end
+	if type(cost) == "string" then
+		cost = tonumber((cost:gsub("[^%d%.]", "")))
+	end
+	if type(rank) == "string" and tonumber(rank) then
+		rank = tonumber(rank)
+	end
+	return rank, cost
+end
+
+local pendingNames = {} -- lines that used a rank name: filled in once the group's ranks are known
+local skipped = 0
+for key, reward in pairs(RANK_REWARDS) do
+	local rank, cost = readReward(key, reward)
+	local where = "RANK_REWARDS line " .. tostring(key)
+	if rank == 0 and (cost == 0 or cost == nil) then
+		-- the empty example lines: ignore quietly
+	elseif type(cost) ~= "number" or cost < 0 then
+		skipped = skipped + 1
+		warn("[PointsAndRanks] " .. where .. ": the Cost isn't a number, so it was skipped. Write it like { Rank = 10, Cost = 50 }.")
+	elseif type(rank) == "number" then
+		if rank >= 1 and rank <= 254 then
+			table.insert(rewards, { rank = math.floor(rank), cost = math.floor(cost), name = "Rank " .. tostring(math.floor(rank)) })
+		else
+			skipped = skipped + 1
+			warn("[PointsAndRanks] " .. where .. ": rank " .. tostring(rank) .. " can't be bought (use a rank number from 1 to 254). Skipped.")
+		end
+	elseif type(rank) == "string" and rank ~= "" then
+		table.insert(pendingNames, { name = rank, cost = math.floor(cost), where = where })
+	else
+		skipped = skipped + 1
+		warn("[PointsAndRanks] " .. where .. ": no Rank given, so it was skipped. Write it like { Rank = 10, Cost = 50 }.")
+	end
+end
+
+local function sortRewards()
+	table.sort(rewards, function(a, b)
+		return a.rank < b.rank
+	end)
+end
+sortRewards()
+
+local groupRanksLoaded = false
+local refreshAll -- sends everyone the shop list again (set further down)
+local function loadRankNames()
+	local ok, info = pcall(function()
+		return GroupService:GetGroupInfoAsync(GROUP_ID)
+	end)
+	if not (ok and type(info) == "table" and type(info.Roles) == "table") then
+		return false
+	end
+	local names, byName = {}, {}
+	for _, role in ipairs(info.Roles) do
+		names[role.Rank] = role.Name
+		byName[string.lower(role.Name)] = role.Rank
+	end
+	for _, item in ipairs(pendingNames) do
+		local rank = byName[string.lower(item.name)]
+		if rank and rank >= 1 and rank <= 254 then
+			table.insert(rewards, { rank = rank, cost = item.cost, name = names[rank] })
+		else
+			warn("[PointsAndRanks] " .. item.where .. ': there is no rank called "' .. item.name .. '" in your group (check the spelling on the Roles page). Skipped.')
+		end
+	end
+	pendingNames = {}
+	-- one line per rank
+	local seen, unique = {}, {}
+	for _, reward in ipairs(rewards) do
+		if not seen[reward.rank] then
+			seen[reward.rank] = true
+			table.insert(unique, reward)
+		end
+	end
+	rewards = unique
+	for _, reward in ipairs(rewards) do
+		if names[reward.rank] then
+			reward.name = names[reward.rank]
+		else
+			warn("[PointsAndRanks] Rank " .. tostring(reward.rank) .. " in RANK_REWARDS doesn't exist in your group. Check the rank numbers on the group's Roles page.")
+		end
+	end
+	sortRewards()
+	return true
+end
+
+task.spawn(function()
+	for _ = 1, 5 do
+		if loadRankNames() then
+			break
+		end
+		task.wait(10)
+	end
+	groupRanksLoaded = true
+	if refreshAll then
+		refreshAll()
+	end
+	if #rewards == 0 then
+		warn("[PointsAndRanks] The Rank Shop is empty: no usable lines in RANK_REWARDS" .. (skipped > 0 and " (see the messages above)" or "") .. ". Open the PointsAndRanks script and add lines like { Rank = 10, Cost = 50 },")
+	else
+		local parts = {}
+		for _, reward in ipairs(rewards) do
+			table.insert(parts, reward.name .. " (rank " .. reward.rank .. ") = " .. reward.cost .. " points")
+		end
+		print("[PointsAndRanks] Rank Shop ready: " .. table.concat(parts, ", "))
+	end
+end)
+
+-- Two copies of this script would fight over the shop: warn about it.
+task.defer(function()
+	local count = 0
+	for _, other in ipairs(script.Parent:GetChildren()) do
+		if other:IsA("Script") and other.Name == script.Name then
+			count = count + 1
+		end
+	end
+	if count > 1 then
+		warn("[PointsAndRanks] There are " .. count .. " scripts called " .. script.Name .. " in " .. script.Parent.Name .. ". Delete the old one, or the Rank Shop may show the wrong list.")
+	end
+end)
+
+-- Player data -------------------------------------------------------------------------------
+
+local data = {} -- [player] = { points, loaded, dirty, rank, pending, lastAward, busy, message }
+
+local function rewardFor(rank)
+	for _, reward in ipairs(rewards) do
+		if reward.rank == rank then
+			return reward
+		end
+	end
+	return nil
+end
+
+-- Pop-ups wait until the player's screen is ready (it says so when it starts).
+local function notify(player, title, text)
+	local d = data[player]
+	if not d or player.Parent == nil then
+		return
+	end
+	if d.ready then
+		remote:FireClient(player, "notify", title, text)
+	else
+		table.insert(d.queue, { title, text })
+	end
+end
+
+local function sendState(player)
+	local d = data[player]
+	if not d or player.Parent == nil or not d.ready then
+		return
+	end
+	local list = {}
+	local nextFound = false
+	for index, reward in ipairs(rewards) do
+		local state
+		if d.rank >= reward.rank then
+			state = "owned"
+		elseif d.pending then
+			state = "waiting"
+		elseif ONE_RANK_AT_A_TIME and nextFound then
+			state = "later"
+		elseif d.points >= reward.cost then
+			state = "claim"
+		else
+			state = "need"
+		end
+		if d.rank < reward.rank then
+			nextFound = true
+		end
+		list[index] = { name = reward.name, rank = reward.rank, cost = reward.cost, state = state }
+	end
+	remote:FireClient(player, "state", {
+		points = d.points,
+		rankName = d.rankName or "",
+		inGroup = d.rank > 0,
+		pending = d.pending and { name = (rewardFor(d.pending.rank) or { name = "Rank " .. tostring(d.pending.rank) }).name } or nil,
+		rewards = list,
+		spend = SPEND_POINTS,
+		message = d.message,
+	})
+	d.message = nil
+end
+
+refreshAll = function()
+	for player in pairs(data) do
+		sendState(player)
+	end
+end
+
+local function refreshRank(player)
+	local d = data[player]
+	if not d then
+		return
+	end
+	local ok, rank = pcall(function()
+		return player:GetRankInGroup(GROUP_ID)
+	end)
+	local okName, roleName = pcall(function()
+		return player:GetRoleInGroup(GROUP_ID)
+	end)
+	if ok and type(rank) == "number" then
+		d.rank = rank
+	end
+	if okName and type(roleName) == "string" then
+		d.rankName = roleName
+	end
+end
+
+-- Can this player use the Rank Shop? (SHOP_MIN_RANK)
+local function canUseShop(d)
+	return (tonumber(SHOP_MIN_RANK) or 0) <= 0 or (d and (d.rank or 0) >= SHOP_MIN_RANK) or false
+end
+
+-- Gives the RANK SHOP button to players who may use it, and takes it away from anyone else.
+local function updateShopGui(player)
+	local d = data[player]
+	local playerGui = player:FindFirstChild("PlayerGui")
+	if not d or not playerGui then
+		return
+	end
+	local existing = playerGui:FindFirstChild("RankShopGui")
+	if canUseShop(d) then
+		if not existing then
+			local gui = Instance.new("ScreenGui")
+			gui.Name = "RankShopGui"
+			gui.ResetOnSpawn = false
+			gui.DisplayOrder = 55
+			gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			gui:SetAttribute("PointsName", POINTS_NAME)
+			gui:SetAttribute("ButtonY", tonumber(BUTTON_HEIGHT) or 0)
+			local client = clientTemplate:Clone()
+			client.Parent = gui
+			gui.Parent = playerGui
+		end
+	elseif existing then
+		existing:Destroy()
+	end
+end
+
+local function savePoints(player)
+	local d = data[player]
+	if not d or not d.loaded or not d.dirty then
+		return true
+	end
+	local ok, problem = pcall(function()
+		pointsStore:SetAsync(tostring(player.UserId), d.points)
+	end)
+	if ok then
+		d.dirty = false
+	else
+		warn("[PointsAndRanks] Could not save points for " .. player.Name .. " (" .. tostring(problem) .. "). Will try again.")
+	end
+	return ok
+end
+
+local function setPoints(player, value)
+	local d = data[player]
+	d.points = math.max(0, math.floor(value))
+	d.dirty = true
+	local stats = player:FindFirstChild("leaderstats")
+	local stat = stats and stats:FindFirstChild(POINTS_NAME)
+	if stat then
+		stat.Value = d.points
+	end
+end
+
+-- Picks up points the bot has given this player (each gift is removed as it's added, so it can't count twice).
+local function collectGifts(player)
+	local d = data[player]
+	if not d or not d.loaded or d.collecting then
+		return
+	end
+	d.collecting = true
+	local total, why = 0, nil
+	local ok, pages = pcall(function()
+		return giftStore:ListKeysAsync(tostring(player.UserId) .. "_", 50)
+	end)
+	if ok and pages then
+		for _, key in ipairs(pages:GetCurrentPage()) do
+			local got, value = pcall(function()
+				return giftStore:RemoveAsync(key.KeyName)
+			end)
+			if got and value ~= nil then
+				local gift = value
+				if type(value) == "string" then
+					local decoded, result = pcall(function()
+						return HttpService:JSONDecode(value)
+					end)
+					gift = decoded and result or nil
+				end
+				local amount = type(gift) == "table" and tonumber(gift.amount)
+				if amount and amount > 0 and amount <= 10000 then
+					total = total + math.floor(amount)
+					if type(gift.reason) == "string" then
+						why = string.sub(gift.reason, 1, 80)
+					end
+				end
+			end
+		end
+	end
+	d.collecting = false
+	if total > 0 and data[player] == d then
+		setPoints(player, d.points + total)
+		savePoints(player)
+		notify(player, "+" .. tostring(total) .. " " .. POINTS_NAME, why or "From the staff team")
+		sendState(player)
+	end
+end
+
+-- Reads this player's claim and acts on the bot's answer.
+local function checkClaim(player)
+	local d = data[player]
+	if not d or not d.loaded then
+		return
+	end
+	local ok, raw = pcall(function()
+		return claimsStore:GetAsync(tostring(player.UserId))
+	end)
+	if not ok then
+		return
+	end
+	local claim = raw
+	if type(raw) == "string" then
+		local decoded, value = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		claim = decoded and value or nil
+	end
+	if type(claim) ~= "table" then
+		d.pending = nil
+		return
+	end
+
+	if claim.status == "pending" then
+		d.pending = { rank = claim.rank, cost = claim.cost }
+		return
+	end
+
+	local removed = pcall(function()
+		claimsStore:RemoveAsync(tostring(player.UserId))
+	end)
+	if not removed then
+		return -- try again next time, so the answer is only acted on once
+	end
+	d.pending = nil
+	if claim.status == "done" then
+		refreshRank(player)
+		updateShopGui(player)
+		d.message = "Promoted! You are now " .. tostring(claim.roleName or d.rankName) .. "."
+		notify(player, "Rank claimed!", "You are now " .. tostring(claim.roleName or d.rankName) .. ".")
+	elseif claim.status == "failed" then
+		if claim.spent and type(claim.cost) == "number" then
+			setPoints(player, d.points + claim.cost)
+			savePoints(player)
+		end
+		d.message = "Claim refused: " .. tostring(claim.reason or "unknown reason") .. (claim.spent and " Your points were refunded." or "")
+		notify(player, "Rank claim refused", tostring(claim.reason or "Ask a manager."))
+	end
+	sendState(player)
+end
+
+-- Joining and leaving ------------------------------------------------------------------------
+
+local function onPlayerAdded(player)
+	local d = { points = 0, loaded = false, dirty = false, rank = 0, rankName = "", lastAward = 0, ready = false, queue = {} }
+	data[player] = d
+
+	local stats = player:FindFirstChild("leaderstats")
+	if not stats then
+		stats = Instance.new("Folder")
+		stats.Name = "leaderstats"
+		stats.Parent = player
+	end
+	if stats:FindFirstChild(POINTS_NAME) then
+		warn("[PointsAndRanks] Another script already adds \"" .. POINTS_NAME .. "\" to the leaderboard. Remove your old points script so there is only one.")
+	else
+		local stat = Instance.new("IntValue")
+		stat.Name = POINTS_NAME
+		stat.Value = 0
+		stat.Parent = stats
+	end
+
+	local ok, saved = pcall(function()
+		return pointsStore:GetAsync(tostring(player.UserId))
+	end)
+	if not ok then
+		warn("[PointsAndRanks] Could not load points for " .. player.Name .. " (" .. tostring(saved) .. "). Their points won't be saved this visit." .. (IS_STUDIO and " In Studio, turn on Enable Studio Access to API Services." or ""))
+	end
+	if player.Parent == nil then
+		return
+	end
+	d.loaded = ok
+	setPoints(player, ok and tonumber(saved) or 0)
+	d.dirty = false
+	refreshRank(player)
+
+	player:WaitForChild("PlayerGui", 30)
+	updateShopGui(player)
+	checkClaim(player)
+	sendState(player)
+	collectGifts(player)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(onPlayerAdded, player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	savePoints(player)
+	data[player] = nil
+end)
+
+game:BindToClose(function()
+	for _, player in ipairs(Players:GetPlayers()) do
+		savePoints(player)
+	end
+end)
+
+-- Earning points from the till ----------------------------------------------------------------
+
+-- Points boosts (e.g. double points weekends), set from Discord or the dashboard.
+local EVENTS_STORE = "DungeonsCafe_Events" -- must match the Discord bot
+local eventsStore = DataStoreService:GetDataStore(EVENTS_STORE)
+local boost = { x = 1, untilTime = 0, label = "" }
+
+local function boostNow()
+	if boost.x > 1 and os.time() < boost.untilTime then
+		return boost.x
+	end
+	return 1
+end
+
+task.spawn(function()
+	while true do
+		local ok, value = pcall(function()
+			return eventsStore:GetAsync("boost")
+		end)
+		if ok and type(value) == "table" then
+			local x = tonumber(value.x) or 1
+			boost.x = math.clamp(x, 1, 5)
+			boost.untilTime = tonumber(value["until"]) or 0
+			boost.label = type(value.label) == "string" and value.label or ""
+		end
+		script:SetAttribute("PointsBoost", boostNow())
+		task.wait(60)
+	end
+end)
+
+local function award(player, amount, why)
+	local d = player and data[player]
+	if not d or not d.loaded or amount <= 0 then
+		return
+	end
+	local now = os.clock()
+	if now - d.lastAward < MIN_SECONDS_BETWEEN_POINTS then
+		return
+	end
+	d.lastAward = now
+	local x = boostNow()
+	if x > 1 then
+		amount = math.floor(amount * x + 0.5)
+		why = why .. " (" .. (boost.label ~= "" and boost.label or ("x" .. tostring(x) .. " boost")) .. ")"
+	end
+	setPoints(player, d.points + amount)
+	notify(player, "+" .. tostring(amount) .. " " .. POINTS_NAME, why)
+	sendState(player)
+end
+
+-- For other scripts in your game (e.g. CafeExtras: loyalty rewards and tips).
+-- Use:  local api = ServerScriptService.PointsAndRanks:WaitForChild("PointsApi")
+--       api:Invoke("get", player)  /  api:Invoke("add", player, 5, "reason")  /  api:Invoke("take", player, 5, "reason")
+local pointsApi = Instance.new("BindableFunction")
+pointsApi.Name = "PointsApi"
+pointsApi.OnInvoke = function(action, player, amount, why)
+	local d = typeof(player) == "Instance" and data[player]
+	if not d or not d.loaded then
+		return nil
+	end
+	if action == "get" then
+		return d.points
+	end
+	amount = math.floor(tonumber(amount) or 0)
+	if amount <= 0 or amount > 100000 then
+		return nil
+	end
+	if action == "add" then
+		setPoints(player, d.points + amount)
+		notify(player, "+" .. tostring(amount) .. " " .. POINTS_NAME, tostring(why or ""))
+		sendState(player)
+		return d.points
+	elseif action == "take" then
+		if d.points < amount then
+			return nil
+		end
+		setPoints(player, d.points - amount)
+		sendState(player)
+		return d.points
+	end
+	return nil
+end
+pointsApi.Parent = script
+
+local function isSelfOrder(staff, customer)
+	return not IS_STUDIO and staff ~= nil and customer ~= nil and staff == customer
+end
+
+task.spawn(function()
+	local till = ServerScriptService:WaitForChild(TILL_SCRIPT_NAME, 30)
+	if not till then
+		warn("[PointsAndRanks] Couldn't find \"" .. TILL_SCRIPT_NAME .. "\" in ServerScriptService, so orders won't give points. Check TILL_SCRIPT_NAME.")
+		return
+	end
+	local paid = till:WaitForChild("OrderPaid", 10)
+	local completed = till:WaitForChild("OrderCompleted", 10)
+	if paid then
+		paid.Event:Connect(function(order, cashier, customer)
+			if typeof(cashier) == "Instance" and cashier:IsA("Player") and not isSelfOrder(cashier, customer) then
+				award(cashier, POINTS_FOR_PAID_ORDER, "for taking an order")
+			end
+		end)
+	end
+	if completed then
+		completed.Event:Connect(function(order, cook, customer)
+			if typeof(cook) == "Instance" and cook:IsA("Player") and not isSelfOrder(cook, customer) then
+				award(cook, POINTS_FOR_FINISHED_ORDER, "for finishing an order")
+			end
+		end)
+	end
+	if not paid and not completed then
+		warn("[PointsAndRanks] The till script has no OrderPaid or OrderCompleted event. Use the latest CafeTillSystem.")
+	end
+end)
+
+-- Claiming a rank ------------------------------------------------------------------------------
+
+remote.OnServerEvent:Connect(function(player, action, index)
+	local d = data[player]
+	if not d then
+		return
+	end
+	if action == "refresh" then
+		if not d.ready then
+			d.ready = true
+			for _, note in ipairs(d.queue) do
+				remote:FireClient(player, "notify", note[1], note[2])
+			end
+			d.queue = {}
+		end
+		refreshRank(player)
+		sendState(player)
+		return
+	end
+	if action ~= "claim" or type(index) ~= "number" or d.busy then
+		return
+	end
+	local reward = rewards[index]
+	if not reward then
+		return
+	end
+	d.busy = true
+	refreshRank(player)
+	if not canUseShop(d) then
+		d.busy = false
+		updateShopGui(player)
+		return
+	end
+
+	local problem
+	if not d.loaded then
+		problem = "Your points didn't load. Rejoin and try again."
+	elseif d.rank <= 0 then
+		problem = "Join the group first to claim ranks."
+	elseif d.pending then
+		problem = "You already have a claim waiting. It usually takes under a minute."
+	elseif d.rank >= reward.rank then
+		problem = "You already have this rank or higher."
+	elseif ONE_RANK_AT_A_TIME then
+		for _, other in ipairs(rewards) do
+			if other.rank > d.rank and other.rank < reward.rank then
+				problem = "Claim " .. other.name .. " first."
+				break
+			end
+		end
+	end
+	if not problem and d.points < reward.cost then
+		problem = "You need " .. tostring(reward.cost - d.points) .. " more " .. POINTS_NAME .. "."
+	end
+	if problem then
+		d.message = problem
+		d.busy = false
+		sendState(player)
+		return
+	end
+
+	if SPEND_POINTS then
+		setPoints(player, d.points - reward.cost)
+	end
+	local claim = HttpService:JSONEncode({
+		v = 1,
+		userId = player.UserId,
+		name = player.Name,
+		rank = reward.rank,
+		cost = reward.cost,
+		spent = SPEND_POINTS,
+		status = "pending",
+		at = os.time(),
+	})
+	local saved = pcall(function()
+		claimsStore:SetAsync(tostring(player.UserId), claim)
+	end)
+	if saved then
+		savePoints(player)
+		d.pending = { rank = reward.rank, cost = reward.cost }
+		d.message = "Claim sent! You'll be promoted to " .. reward.name .. " shortly."
+	else
+		if SPEND_POINTS then
+			setPoints(player, d.points + reward.cost)
+		end
+		d.message = "Couldn't send the claim. Your points weren't spent. Try again in a moment."
+	end
+	d.busy = false
+	sendState(player)
+end)
+
+-- Hearing back from the bot ---------------------------------------------------------------------
+
+task.spawn(function()
+	pcall(function()
+		MessagingService:SubscribeAsync(TOPIC, function(message)
+			local ok, msg = pcall(function()
+				return HttpService:JSONDecode(message.Data)
+			end)
+			if ok and type(msg) == "table" and msg.action == "rankclaim" and type(msg.userId) == "number" then
+				local player = Players:GetPlayerByUserId(msg.userId)
+				if player then
+					checkClaim(player)
+				end
+			elseif ok and type(msg) == "table" and msg.action == "pointsgift" and type(msg.userId) == "number" then
+				local player = Players:GetPlayerByUserId(msg.userId)
+				if player then
+					task.spawn(collectGifts, player)
+				end
+			end
+		end)
+	end)
+end)
+
+task.spawn(function()
+	local sinceSave = 0
+	while true do
+		task.wait(CHECK_SECONDS)
+		sinceSave = sinceSave + CHECK_SECONDS
+		for player, d in pairs(data) do
+			if d.pending then
+				task.spawn(checkClaim, player)
+			end
+			if sinceSave >= SAVE_SECONDS then
+				task.spawn(savePoints, player)
+			end
+		end
+		if sinceSave >= SAVE_SECONDS then
+			sinceSave = 0
+		end
+	end
+end)
+]]></ProtectedString>
+		</Properties>
+		<Item class="LocalScript" referent="RBXPOINTSRANKS0000000000000000000002">
+			<Properties>
+				<string name="Name">PointsAndRanksClient</string>
+				<bool name="Disabled">false</bool>
+				<ProtectedString name="Source"><![CDATA[--[[
+	POINTS AND RANK SHOP  (the Rank Shop each player sees)
+
+	Leave this script inside the PointsAndRanks script. Nothing to edit here.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+
+local gui = script.Parent
+local remote = ReplicatedStorage:WaitForChild("RankShopEvent")
+local POINTS_NAME = gui:GetAttribute("PointsName") or "Points"
+
+local COLOUR = {
+	panel = Color3.fromRGB(24, 26, 32),
+	edge = Color3.fromRGB(62, 66, 78),
+	row = Color3.fromRGB(36, 39, 48),
+	gold = Color3.fromRGB(255, 196, 61),
+	green = Color3.fromRGB(46, 184, 104),
+	blue = Color3.fromRGB(61, 139, 217),
+	off = Color3.fromRGB(58, 61, 72),
+	text = Color3.fromRGB(240, 240, 245),
+	muted = Color3.fromRGB(160, 165, 178),
+	red = Color3.fromRGB(236, 112, 99),
+}
+
+local function make(className, properties, parent)
+	local object = Instance.new(className)
+	for key, value in pairs(properties) do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+local function round(parent, radius)
+	make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
+end
+
+-- Open button: on the left, just below Mod Call (its height is BUTTON_HEIGHT in the server script) ---
+
+local openButton = make("TextButton", {
+	Name = "OpenButton",
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 10, 0.5, tonumber(gui:GetAttribute("ButtonY")) or 52),
+	Size = UDim2.new(0, 118, 0, 34),
+	BackgroundColor3 = COLOUR.gold,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	Text = "RANK SHOP",
+	TextColor3 = Color3.fromRGB(30, 30, 35),
+	TextSize = 14,
+}, gui)
+round(openButton, 8)
+
+-- Panel ------------------------------------------------------------------------------------
+
+local PANEL_WIDTH, PANEL_HEIGHT = 320, 400
+local panel = make("Frame", {
+	Name = "Panel",
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 140, 0.5, 0),
+	Size = UDim2.new(0, PANEL_WIDTH, 0, PANEL_HEIGHT),
+	BackgroundColor3 = COLOUR.panel,
+	BorderSizePixel = 0,
+	Visible = false,
+}, gui)
+round(panel, 10)
+make("UIStroke", { Color = COLOUR.edge, Thickness = 1 }, panel)
+make("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, panel)
+local scale = make("UIScale", { Scale = 1 }, panel)
+local function updateScale()
+	local h = gui.AbsoluteSize.Y
+	if h > 0 then
+		scale.Scale = math.clamp((h - 24) / PANEL_HEIGHT, 0.55, 1)
+	end
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
+updateScale()
+
+make("TextLabel", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, -34, 0, 26),
+	Font = Enum.Font.GothamBold,
+	Text = "Rank Shop",
+	TextColor3 = COLOUR.text,
+	TextSize = 18,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, panel)
+local closeButton = make("TextButton", {
+	Name = "CloseButton",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, 0, 0, 0),
+	Size = UDim2.new(0, 26, 0, 26),
+	BackgroundColor3 = COLOUR.row,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	Text = "X",
+	TextColor3 = COLOUR.text,
+	TextSize = 14,
+}, panel)
+round(closeButton, 6)
+
+local pointsLabel = make("TextLabel", {
+	Name = "Points",
+	BackgroundTransparency = 1,
+	Position = UDim2.new(0, 0, 0, 32),
+	Size = UDim2.new(1, 0, 0, 30),
+	Font = Enum.Font.GothamBlack,
+	Text = "0 " .. POINTS_NAME,
+	TextColor3 = COLOUR.gold,
+	TextSize = 26,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, panel)
+local rankLabel = make("TextLabel", {
+	Name = "CurrentRank",
+	BackgroundTransparency = 1,
+	Position = UDim2.new(0, 0, 0, 62),
+	Size = UDim2.new(1, 0, 0, 18),
+	Font = Enum.Font.Gotham,
+	Text = "",
+	TextColor3 = COLOUR.muted,
+	TextSize = 13,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, panel)
+
+local list = make("ScrollingFrame", {
+	Name = "Rewards",
+	Position = UDim2.new(0, 0, 0, 88),
+	Size = UDim2.new(1, 0, 1, -88 - 44),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ScrollBarThickness = 5,
+}, panel)
+make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+
+local statusLabel = make("TextLabel", {
+	Name = "Status",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 0, 1, 0),
+	Size = UDim2.new(1, 0, 0, 38),
+	Font = Enum.Font.Gotham,
+	Text = "",
+	TextColor3 = COLOUR.muted,
+	TextSize = 12,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+}, panel)
+
+-- Showing the state from the server -----------------------------------------------------------
+
+local BUTTON = {
+	owned = { text = "Owned", colour = COLOUR.off },
+	claim = { text = "Claim", colour = COLOUR.green },
+	need = { text = "Locked", colour = COLOUR.off },
+	later = { text = "Locked", colour = COLOUR.off },
+	waiting = { text = "Waiting", colour = COLOUR.off },
+}
+
+local function show(state)
+	pointsLabel.Text = tostring(state.points) .. " " .. POINTS_NAME
+	if not state.inGroup then
+		rankLabel.Text = "Join the group to claim ranks."
+	else
+		rankLabel.Text = "Your rank: " .. tostring(state.rankName)
+	end
+
+	for _, child in ipairs(list:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	if #state.rewards == 0 then
+		statusLabel.Text = "No ranks are set up in the shop yet."
+	end
+	for index, reward in ipairs(state.rewards) do
+		local row = make("Frame", {
+			Name = "Reward" .. tostring(index),
+			LayoutOrder = index,
+			Size = UDim2.new(1, -8, 0, 46),
+			BackgroundColor3 = COLOUR.row,
+			BorderSizePixel = 0,
+		}, list)
+		round(row, 6)
+		make("TextLabel", {
+			Name = "RankName",
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0, 10, 0, 4),
+			Size = UDim2.new(1, -110, 0, 20),
+			Font = Enum.Font.GothamBold,
+			Text = tostring(reward.name),
+			TextColor3 = COLOUR.text,
+			TextSize = 14,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, row)
+		local detail = tostring(reward.cost) .. " " .. POINTS_NAME
+		if reward.state == "need" then
+			detail = detail .. "  -  need " .. tostring(reward.cost - state.points) .. " more"
+		elseif reward.state == "later" then
+			detail = detail .. "  -  claim earlier ranks first"
+		end
+		make("TextLabel", {
+			Name = "Detail",
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0, 10, 0, 24),
+			Size = UDim2.new(1, -110, 0, 18),
+			Font = Enum.Font.Gotham,
+			Text = detail,
+			TextColor3 = COLOUR.muted,
+			TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, row)
+		local look = BUTTON[reward.state] or BUTTON.need
+		local button = make("TextButton", {
+			Name = "ClaimButton",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -8, 0.5, 0),
+			Size = UDim2.new(0, 88, 0, 30),
+			BackgroundColor3 = look.colour,
+			BorderSizePixel = 0,
+			AutoButtonColor = reward.state == "claim",
+			Font = Enum.Font.GothamBold,
+			Text = look.text,
+			TextColor3 = reward.state == "claim" and COLOUR.text or COLOUR.muted,
+			TextSize = 13,
+		}, row)
+		round(button, 6)
+		if reward.state == "claim" then
+			button.Activated:Connect(function()
+				button.Text = "..."
+				remote:FireServer("claim", index)
+			end)
+		end
+	end
+
+	if state.message then
+		statusLabel.Text = tostring(state.message)
+		statusLabel.TextColor3 = (string.find(state.message, "refused") or string.find(state.message, "need") or string.find(state.message, "first") or string.find(state.message, "Couldn't")) and COLOUR.red or COLOUR.green
+	elseif state.pending then
+		statusLabel.Text = "Claim for " .. tostring(state.pending.name) .. " is waiting. It usually takes under a minute."
+		statusLabel.TextColor3 = COLOUR.blue
+	elseif #state.rewards > 0 then
+		statusLabel.Text = state.spend and "Claiming a rank spends the " .. POINTS_NAME .. "." or "Claiming a rank keeps your " .. POINTS_NAME .. "."
+		statusLabel.TextColor3 = COLOUR.muted
+	end
+end
+
+remote.OnClientEvent:Connect(function(kind, a, b)
+	if kind == "state" and type(a) == "table" then
+		show(a)
+	elseif kind == "notify" and type(a) == "string" then
+		pcall(function()
+			StarterGui:SetCore("SendNotification", { Title = a, Text = tostring(b or ""), Duration = 5 })
+		end)
+	end
+end)
+
+openButton.Activated:Connect(function()
+	panel.Visible = not panel.Visible
+	if panel.Visible then
+		remote:FireServer("refresh")
+	end
+end)
+closeButton.Activated:Connect(function()
+	panel.Visible = false
+end)
+
+-- Ask for the current points as soon as this screen is ready.
+remote:FireServer("refresh")
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>

@@ -1,0 +1,1152 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXCAFEEXTRAS0000000000000000000000001">
+		<Properties>
+			<string name="Name">CafeExtras</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	CAFE EXTRAS  (server script)
+
+	Put this script in ServerScriptService, next to CafeTillSystem and
+	PointsAndRanks, and keep its child script "CafeExtrasClient" inside it.
+
+	What it does:
+	  * LIVE CAFE: tells your Discord bot who is working, orders per staff member
+	    and how long customers have been waiting (for the live board and
+	    "customers waiting" alerts)
+	  * ORDERS PER DAY: counts orders for the dashboard's Stats page
+	  * REGULARS: players who visit on lots of different days get a "Regular" tag
+	  * LOYALTY STAMPS: customers get a stamp for each finished order, and a
+	    points reward every few stamps
+	  * TIP JAR: customers can tip staff with their cafe points
+	  * PRACTICE TILL: trainees practise taking orders in a pretend till
+	  * SPECIALS BOARD: today's specials (set on the staff dashboard) on any part
+	    named SpecialsBoard, and a pop-up when players join
+]]
+
+------------------------------------------------------------------------------
+-- SETTINGS
+------------------------------------------------------------------------------
+
+-- <<< FILL IN (required)
+-- The lowest group rank NUMBER that counts as staff (from your group's
+-- Configure > Roles page). Example: 5 = rank 5 and above are staff.
+local STAFF_MIN_RANK = 0
+
+local GROUP_ID = 12281789
+local TILL_SCRIPT_NAME = "CafeTillSystem"
+
+-- Customers waiting: an order that's been paid but not finished for this many
+-- minutes counts as "waiting too long" (the bot can ping staff).
+local WAIT_ALERT_MINUTES = 5
+
+-- Regulars: visits on this many different days give the "Regular" tag (0 = off).
+local REGULAR_VISITS = 5
+local REGULAR_TAG = "Regular"
+
+-- Loyalty stamps: one stamp per finished order; this many stamps gives a reward.
+local LOYALTY_STAMPS = true
+local STAMPS_FOR_REWARD = 10
+local REWARD_POINTS = 10 -- cafe points (needs PointsAndRanks)
+
+-- Tip jar: put a Part named TipJar anywhere in Workspace. Players walk up to it
+-- and tip staff with their cafe points (needs PointsAndRanks).
+local TIP_JAR_PART_NAME = "TipJar"
+local TIP_AMOUNTS = { 5, 10, 25 }
+
+-- Specials board: put a Part named SpecialsBoard anywhere in Workspace. The
+-- specials show on its front face. Set them on the staff dashboard (Games & servers).
+local SPECIALS_PART_NAME = "SpecialsBoard"
+local SPECIALS_POPUP = true -- also show the specials in a pop-up when someone joins
+
+-- Practice till: who can use it (group rank numbers). 0 and 0 = everyone.
+local PRACTICE_MIN_RANK = 0
+local PRACTICE_MAX_RANK = 0
+local PRACTICE_SECONDS = 90
+-- The items on the practice menu. Change them to match your real menu.
+local PRACTICE_MENU = { "Latte", "Cappuccino", "Hot Chocolate", "Tea", "Cookie", "Muffin", "Croissant", "Sandwich" }
+local PRACTICE_BUTTON_TEXT = "PRACTICE TILL"
+local PRACTICE_BUTTON_HEIGHT = 34 -- pixels from halfway down the left edge
+
+------------------------------------------------------------------------------
+-- You do not need to change anything below this line.
+------------------------------------------------------------------------------
+
+-- Must match the Discord bot. Do not change.
+local LIVE_STORE = "DungeonsCafe_Live"
+local ORDERS_STORE = "DungeonsCafe_Orders"
+local LOYALTY_STORE = "DungeonsCafe_Loyalty"
+local PRACTICE_STORE = "DungeonsCafe_Practice"
+local EVENTS_STORE = "DungeonsCafe_Events"
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+local TextService = game:GetService("TextService")
+
+local IS_STUDIO = RunService:IsStudio()
+local liveStore = DataStoreService:GetDataStore(LIVE_STORE)
+local ordersStore = DataStoreService:GetDataStore(ORDERS_STORE)
+local loyaltyStore = DataStoreService:GetDataStore(LOYALTY_STORE)
+local practiceStore = DataStoreService:GetDataStore(PRACTICE_STORE)
+local clientTemplate = script:WaitForChild("CafeExtrasClient")
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = "CafeExtrasEvent"
+remote.Parent = ReplicatedStorage
+
+if STAFF_MIN_RANK <= 0 then
+	warn("[CafeExtras] STAFF_MIN_RANK is 0, so nobody counts as staff on the live board. Open the CafeExtras script and set it.")
+end
+
+local function today()
+	return os.date("!%Y-%m-%d")
+end
+
+local function rankOf(player)
+	local cached = player:GetAttribute("CafeRank")
+	if type(cached) == "number" then
+		return cached
+	end
+	local ok, rank = pcall(function()
+		return player:GetRankInGroup(GROUP_ID)
+	end)
+	rank = ok and rank or 0
+	player:SetAttribute("CafeRank", rank)
+	return rank
+end
+
+local function isStaff(player)
+	return STAFF_MIN_RANK > 0 and rankOf(player) >= STAFF_MIN_RANK
+end
+
+local function pointsApi()
+	local pr = ServerScriptService:FindFirstChild("PointsAndRanks")
+	return pr and pr:FindFirstChild("PointsApi")
+end
+
+local function notify(player, title, text)
+	remote:FireClient(player, "notify", title, text)
+end
+
+------------------------------------------------------------------------------
+-- Orders: waiting customers, orders per staff, orders per day, stamps
+------------------------------------------------------------------------------
+
+local waiting = {} -- [order] = { at, customer }
+local shiftOrders = {} -- [userId] = { name, paid, done }
+local dayDelta = { paid = 0, done = 0, staff = {} } -- not yet saved
+
+local function countFor(player, field)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return
+	end
+	local s = shiftOrders[player.UserId] or { name = player.Name, paid = 0, done = 0 }
+	s[field] = s[field] + 1
+	shiftOrders[player.UserId] = s
+	local key = tostring(player.UserId)
+	local d = dayDelta.staff[key] or { n = player.Name, p = 0, c = 0 }
+	if field == "paid" then d.p = d.p + 1 else d.c = d.c + 1 end
+	dayDelta.staff[key] = d
+end
+
+-- Loyalty ---------------------------------------------------------------------
+
+local loyalty = {} -- [player] = { visits, lastDay, stamps, loaded, dirty }
+
+local function sendLoyalty(player)
+	local l = loyalty[player]
+	if l and l.loaded then
+		remote:FireClient(player, "loyalty", {
+			stamps = l.stamps,
+			needed = STAMPS_FOR_REWARD,
+			visits = l.visits,
+			regular = REGULAR_VISITS > 0 and l.visits >= REGULAR_VISITS,
+			show = LOYALTY_STAMPS,
+		})
+	end
+end
+
+local function headTag(player)
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if not head or head:FindFirstChild("RegularTag") then
+		return
+	end
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "RegularTag"
+	gui.Size = UDim2.fromOffset(140, 22)
+	gui.StudsOffset = Vector3.new(0, 3.3, 0) -- above a booster tag, if there is one
+	gui.MaxDistance = 60
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = "\u{2615} " .. REGULAR_TAG
+	label.TextColor3 = Color3.fromRGB(255, 214, 153)
+	label.TextStrokeTransparency = 0.4
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.Parent = gui
+	gui.Parent = head
+end
+
+local function applyRegular(player)
+	local l = loyalty[player]
+	local isRegular = l and l.loaded and REGULAR_VISITS > 0 and l.visits >= REGULAR_VISITS
+	player:SetAttribute("CafeRegular", isRegular == true)
+	if isRegular then
+		task.spawn(headTag, player)
+	end
+end
+
+local function loadLoyalty(player)
+	local ok, saved = pcall(function()
+		return loyaltyStore:GetAsync(tostring(player.UserId))
+	end)
+	if not player.Parent then
+		return
+	end
+	local l = { visits = 0, lastDay = "", stamps = 0, loaded = ok, dirty = false }
+	if ok and type(saved) == "table" then
+		l.visits = tonumber(saved.visits) or 0
+		l.lastDay = type(saved.lastDay) == "string" and saved.lastDay or ""
+		l.stamps = tonumber(saved.stamps) or 0
+	elseif not ok then
+		warn("[CafeExtras] Couldn't load loyalty for " .. player.Name .. ": " .. tostring(saved))
+	end
+	if l.loaded and l.lastDay ~= today() then
+		l.visits = l.visits + 1
+		l.lastDay = today()
+		l.dirty = true
+	end
+	loyalty[player] = l
+	applyRegular(player)
+	sendLoyalty(player)
+end
+
+local function saveLoyalty(player)
+	local l = loyalty[player]
+	if not l or not l.loaded or not l.dirty then
+		return
+	end
+	local ok, problem = pcall(function()
+		loyaltyStore:SetAsync(tostring(player.UserId), { visits = l.visits, lastDay = l.lastDay, stamps = l.stamps })
+	end)
+	if ok then
+		l.dirty = false
+	else
+		warn("[CafeExtras] Couldn't save loyalty for " .. player.Name .. ": " .. tostring(problem))
+	end
+end
+
+local function giveStamp(customer)
+	if not LOYALTY_STAMPS or typeof(customer) ~= "Instance" or not customer:IsA("Player") then
+		return
+	end
+	local l = loyalty[customer]
+	if not l or not l.loaded then
+		return
+	end
+	l.stamps = l.stamps + 1
+	l.dirty = true
+	if l.stamps >= STAMPS_FOR_REWARD then
+		l.stamps = 0
+		local api = pointsApi()
+		if api and REWARD_POINTS > 0 then
+			pcall(function()
+				api:Invoke("add", customer, REWARD_POINTS, "Loyalty card complete!")
+			end)
+		else
+			notify(customer, "Loyalty card complete!", "Thank you for being a loyal customer.")
+		end
+	else
+		notify(customer, "Stamp!", tostring(l.stamps) .. " of " .. tostring(STAMPS_FOR_REWARD) .. " on your loyalty card")
+	end
+	sendLoyalty(customer)
+end
+
+task.spawn(function()
+	local till = ServerScriptService:WaitForChild(TILL_SCRIPT_NAME, 30)
+	if not till then
+		warn("[CafeExtras] Couldn't find \"" .. TILL_SCRIPT_NAME .. "\" in ServerScriptService, so orders aren't counted. Check TILL_SCRIPT_NAME.")
+		return
+	end
+	local paid = till:WaitForChild("OrderPaid", 10)
+	local completed = till:WaitForChild("OrderCompleted", 10)
+	if paid then
+		paid.Event:Connect(function(order, cashier, customer)
+			if order == nil then
+				return
+			end
+			waiting[order] = { at = os.clock(), customer = customer }
+			dayDelta.paid = dayDelta.paid + 1
+			countFor(cashier, "paid")
+		end)
+	end
+	if completed then
+		completed.Event:Connect(function(order, cook, customer)
+			if order ~= nil then
+				waiting[order] = nil
+			end
+			dayDelta.done = dayDelta.done + 1
+			countFor(cook, "done")
+			if customer ~= cook then
+				giveStamp(customer)
+			end
+		end)
+	end
+end)
+
+local function waitingNow()
+	local count, oldest = 0, 0
+	local now = os.clock()
+	for order, w in pairs(waiting) do
+		local age = now - w.at
+		if age > 30 * 60 then
+			waiting[order] = nil -- forgotten or cancelled
+		else
+			count = count + 1
+			oldest = math.max(oldest, age)
+		end
+	end
+	return count, math.floor(oldest)
+end
+
+------------------------------------------------------------------------------
+-- Saving for the bot
+------------------------------------------------------------------------------
+
+local function saveDay()
+	if dayDelta.paid == 0 and dayDelta.done == 0 then
+		return
+	end
+	local delta = dayDelta
+	dayDelta = { paid = 0, done = 0, staff = {} }
+	local ok, problem = pcall(function()
+		ordersStore:UpdateAsync(today(), function(old)
+			local d = type(old) == "table" and old or { paid = 0, done = 0, staff = {} }
+			d.paid = (tonumber(d.paid) or 0) + delta.paid
+			d.done = (tonumber(d.done) or 0) + delta.done
+			d.staff = type(d.staff) == "table" and d.staff or {}
+			for id, s in pairs(delta.staff) do
+				local cur = d.staff[id] or { n = s.n, p = 0, c = 0 }
+				cur.n = s.n
+				cur.p = (tonumber(cur.p) or 0) + s.p
+				cur.c = (tonumber(cur.c) or 0) + s.c
+				d.staff[id] = cur
+			end
+			return d
+		end)
+	end)
+	if not ok then
+		-- put it back and try again next time
+		dayDelta.paid = dayDelta.paid + delta.paid
+		dayDelta.done = dayDelta.done + delta.done
+		for id, s in pairs(delta.staff) do
+			local cur = dayDelta.staff[id] or { n = s.n, p = 0, c = 0 }
+			cur.p = cur.p + s.p
+			cur.c = cur.c + s.c
+			dayDelta.staff[id] = cur
+		end
+		warn("[CafeExtras] Couldn't save today's orders: " .. tostring(problem))
+	end
+end
+
+local function liveKey()
+	if game.JobId == "" then
+		return "studio"
+	end
+	return game.JobId
+end
+
+local function saveLive()
+	local staff = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if isStaff(p) then
+			local s = shiftOrders[p.UserId]
+			table.insert(staff, { id = p.UserId, name = p.Name, orders = s and (s.paid + s.done) or 0 })
+		end
+	end
+	local count, oldest = waitingNow()
+	local value = {
+		updated = os.time(),
+		placeId = game.PlaceId,
+		private = game.PrivateServerId ~= "",
+		players = #Players:GetPlayers(),
+		staff = staff,
+		waiting = count,
+		oldestWait = oldest,
+		waitAlert = oldest >= WAIT_ALERT_MINUTES * 60,
+	}
+	pcall(function()
+		liveStore:SetAsync(liveKey(), value)
+	end)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		saveLive()
+	end
+end)
+task.spawn(function()
+	while true do
+		task.wait(120)
+		saveDay()
+		for _, p in ipairs(Players:GetPlayers()) do
+			task.spawn(saveLoyalty, p)
+		end
+	end
+end)
+
+game:BindToClose(function()
+	saveDay()
+	for _, p in ipairs(Players:GetPlayers()) do
+		saveLoyalty(p)
+	end
+	pcall(function()
+		liveStore:RemoveAsync(liveKey())
+	end)
+end)
+
+------------------------------------------------------------------------------
+-- Tip jar
+------------------------------------------------------------------------------
+
+local lastTip = {}
+
+local function staffList(except)
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= except and isStaff(p) then
+			table.insert(list, { id = p.UserId, name = p.DisplayName .. " (@" .. p.Name .. ")" })
+		end
+	end
+	return list
+end
+
+local function setupJar(part)
+	if not part:IsA("BasePart") or part:FindFirstChild("TipPrompt") then
+		return
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "TipPrompt"
+	prompt.ActionText = "Tip staff"
+	prompt.ObjectText = "Tip jar"
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = part
+	prompt.Triggered:Connect(function(player)
+		if not pointsApi() then
+			notify(player, "Tip jar", "Tips need the PointsAndRanks script.")
+			return
+		end
+		remote:FireClient(player, "tipjar", staffList(player), TIP_AMOUNTS)
+	end)
+end
+
+for _, d in ipairs(Workspace:GetDescendants()) do
+	if d.Name == TIP_JAR_PART_NAME then
+		setupJar(d)
+	end
+end
+Workspace.DescendantAdded:Connect(function(d)
+	if d.Name == TIP_JAR_PART_NAME then
+		setupJar(d)
+	end
+end)
+
+local function tip(player, staffId, amount)
+	if type(staffId) ~= "number" or type(amount) ~= "number" then
+		return
+	end
+	local allowed = false
+	for _, a in ipairs(TIP_AMOUNTS) do
+		if a == amount then
+			allowed = true
+		end
+	end
+	if not allowed then
+		return
+	end
+	if lastTip[player] and os.clock() - lastTip[player] < 10 then
+		notify(player, "Tip jar", "Wait a few seconds before tipping again.")
+		return
+	end
+	local staff = Players:GetPlayerByUserId(staffId)
+	if not staff or staff == player or not isStaff(staff) then
+		notify(player, "Tip jar", "That staff member isn't here any more.")
+		return
+	end
+	local api = pointsApi()
+	if not api then
+		return
+	end
+	lastTip[player] = os.clock()
+	local ok, left = pcall(function()
+		return api:Invoke("take", player, amount, "Tip")
+	end)
+	if not ok or left == nil then
+		notify(player, "Tip jar", "You don't have enough points for that tip.")
+		return
+	end
+	pcall(function()
+		api:Invoke("add", staff, amount, "Tip from " .. player.DisplayName .. "!")
+	end)
+	notify(player, "Thank you!", "You tipped " .. staff.DisplayName .. " " .. tostring(amount) .. " points.")
+end
+
+------------------------------------------------------------------------------
+-- Practice till
+------------------------------------------------------------------------------
+
+local practicing = {} -- [player] = start time
+
+local function canPractice(player)
+	if PRACTICE_MIN_RANK <= 0 and PRACTICE_MAX_RANK <= 0 then
+		return true
+	end
+	local r = rankOf(player)
+	return r >= PRACTICE_MIN_RANK and (PRACTICE_MAX_RANK <= 0 or r <= PRACTICE_MAX_RANK)
+end
+
+local function finishPractice(player, correct, mistakes)
+	local started = practicing[player]
+	practicing[player] = nil
+	if not started or type(correct) ~= "number" or type(mistakes) ~= "number" then
+		return
+	end
+	local took = os.clock() - started
+	-- Sensible limits: the round must have lasted, and nobody serves an order faster than every 2 seconds.
+	if took < PRACTICE_SECONDS - 3 or took > PRACTICE_SECONDS + 30 or correct < 0 or mistakes < 0 or correct > PRACTICE_SECONDS / 2 then
+		return
+	end
+	correct, mistakes = math.floor(correct), math.floor(mistakes)
+	local best = correct
+	pcall(function()
+		practiceStore:UpdateAsync(tostring(player.UserId), function(old)
+			local d = type(old) == "table" and old or { best = 0, rounds = 0 }
+			d.rounds = (tonumber(d.rounds) or 0) + 1
+			d.best = math.max(tonumber(d.best) or 0, correct)
+			d.last = correct
+			d.name = player.Name
+			d.at = os.time()
+			best = d.best
+			return d
+		end)
+	end)
+	remote:FireClient(player, "practiceDone", correct, mistakes, best)
+end
+
+------------------------------------------------------------------------------
+-- From players
+------------------------------------------------------------------------------
+
+remote.OnServerEvent:Connect(function(player, action, a, b)
+	if action == "ready" then
+		sendLoyalty(player)
+		remote:FireClient(player, "practiceAllowed", canPractice(player))
+	elseif action == "tip" then
+		tip(player, a, b)
+	elseif action == "practiceStart" then
+		if canPractice(player) then
+			practicing[player] = os.clock()
+			remote:FireClient(player, "practiceGo", PRACTICE_MENU, PRACTICE_SECONDS)
+		end
+	elseif action == "practiceEnd" then
+		finishPractice(player, a, b)
+	end
+end)
+
+------------------------------------------------------------------------------
+-- Players
+------------------------------------------------------------------------------
+
+local function giveClient(player)
+	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 30)
+	if not playerGui or playerGui:FindFirstChild("CafeExtrasGui") then
+		return
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "CafeExtrasGui"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 40
+	gui:SetAttribute("PracticeText", PRACTICE_BUTTON_TEXT)
+	gui:SetAttribute("PracticeY", tonumber(PRACTICE_BUTTON_HEIGHT) or 0)
+	local client = clientTemplate:Clone()
+	client.Parent = gui
+	gui.Parent = playerGui
+end
+
+-- Specials board ------------------------------------------------------------------
+-- The specials are typed on the dashboard, so they go through Roblox's text filter
+-- before anyone sees them (as a broadcast to everyone in the server).
+
+local eventsStore = DataStoreService:GetDataStore(EVENTS_STORE)
+local specials = { title = "", items = {}, updated = 0 } -- already filtered
+local specialsRaw = nil -- what the dashboard saved (not filtered yet)
+
+local function filterBroadcast(text)
+	if type(text) ~= "string" or text == "" then
+		return ""
+	end
+	local from = Players:GetPlayers()[1]
+	if not from then
+		return nil -- nobody to filter as yet; try again when someone joins
+	end
+	local ok, result = pcall(function()
+		return TextService:FilterStringAsync(string.sub(text, 1, 120), from.UserId):GetNonChatStringForBroadcastAsync()
+	end)
+	if ok and type(result) == "string" then
+		return result
+	end
+	return nil
+end
+
+local function boardGui(part)
+	local gui = part:FindFirstChild("SpecialsGui")
+	if gui then
+		return gui
+	end
+	gui = Instance.new("SurfaceGui")
+	gui.Name = "SpecialsGui"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0
+	local bg = Instance.new("Frame")
+	bg.Name = "Background"
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(40, 30, 25)
+	bg.Parent = gui
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.BackgroundTransparency = 1
+	title.Size = UDim2.new(1, -20, 0.22, 0)
+	title.Position = UDim2.new(0, 10, 0, 6)
+	title.Font = Enum.Font.GothamBold
+	title.TextScaled = true
+	title.TextColor3 = Color3.fromRGB(255, 214, 150)
+	title.Parent = bg
+	local body = Instance.new("TextLabel")
+	body.Name = "Items"
+	body.BackgroundTransparency = 1
+	body.Size = UDim2.new(1, -24, 0.74, -10)
+	body.Position = UDim2.new(0, 12, 0.24, 0)
+	body.Font = Enum.Font.Gotham
+	body.TextScaled = true
+	body.TextWrapped = true
+	body.TextXAlignment = Enum.TextXAlignment.Left
+	body.TextYAlignment = Enum.TextYAlignment.Top
+	body.TextColor3 = Color3.fromRGB(255, 255, 255)
+	body.Parent = bg
+	gui.Parent = part
+	return gui
+end
+
+local function itemsText()
+	local lines = {}
+	for _, item in ipairs(specials.items) do
+		local line = item.name
+		if item.price and item.price > 0 then
+			line = line .. "  -  " .. tostring(item.price)
+		end
+		if item.note and item.note ~= "" then
+			line = line .. "\n   " .. item.note
+		end
+		table.insert(lines, line)
+	end
+	if #lines == 0 then
+		return "No specials right now."
+	end
+	return table.concat(lines, "\n")
+end
+
+local function drawBoards()
+	for _, part in ipairs(Workspace:GetDescendants()) do
+		if part.Name == SPECIALS_PART_NAME and part:IsA("BasePart") then
+			local gui = boardGui(part)
+			gui.Background.Title.Text = specials.title ~= "" and specials.title or "Today's specials"
+			gui.Background.Items.Text = itemsText()
+		end
+	end
+end
+
+-- Turns what the dashboard saved into filtered text. Returns false if it has to wait.
+local function useSpecials(raw)
+	if type(raw) ~= "table" then
+		raw = { title = "", items = {}, updated = 0 }
+	end
+	local title = filterBroadcast(type(raw.title) == "string" and raw.title or "")
+	if title == nil then
+		return false
+	end
+	local items = {}
+	if type(raw.items) == "table" then
+		for i, item in ipairs(raw.items) do
+			if i > 6 then
+				break
+			end
+			if type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
+				local name = filterBroadcast(string.sub(item.name, 1, 40))
+				local note = filterBroadcast(type(item.note) == "string" and string.sub(item.note, 1, 80) or "")
+				if name == nil or note == nil then
+					return false
+				end
+				local price = tonumber(item.price) or 0
+				table.insert(items, { name = name, note = note, price = math.clamp(math.floor(price), 0, 100000) })
+			end
+		end
+	end
+	specials = { title = title, items = items, updated = tonumber(raw.updated) or 0 }
+	drawBoards()
+	return true
+end
+
+local specialsDone = 0 -- the "updated" time we last showed
+task.spawn(function()
+	while true do
+		local ok, raw = pcall(function()
+			return eventsStore:GetAsync("specials")
+		end)
+		if ok then
+			specialsRaw = raw
+			local updated = type(raw) == "table" and tonumber(raw.updated) or 0
+			if updated ~= specialsDone and useSpecials(raw) then
+				specialsDone = updated
+			end
+		end
+		task.wait(60)
+	end
+end)
+
+Workspace.DescendantAdded:Connect(function(part)
+	if part.Name == SPECIALS_PART_NAME and part:IsA("BasePart") then
+		task.defer(drawBoards)
+	end
+end)
+
+local function specialsPopup(player)
+	if not SPECIALS_POPUP then
+		return
+	end
+	task.wait(8)
+	if specialsRaw and specialsDone == 0 and useSpecials(specialsRaw) then
+		specialsDone = tonumber(specialsRaw.updated) or 0
+	end
+	if #specials.items == 0 or player.Parent == nil then
+		return
+	end
+	local names = {}
+	for _, item in ipairs(specials.items) do
+		table.insert(names, item.name)
+	end
+	notify(player, specials.title ~= "" and specials.title or "Today's specials", table.concat(names, ", "))
+end
+
+local function onPlayer(player)
+	player.CharacterAdded:Connect(function()
+		if player:GetAttribute("CafeRegular") then
+			task.wait(0.5)
+			headTag(player)
+		end
+	end)
+	task.spawn(giveClient, player)
+	task.spawn(rankOf, player)
+	task.spawn(loadLoyalty, player)
+	task.spawn(specialsPopup, player)
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+for _, p in ipairs(Players:GetPlayers()) do
+	onPlayer(p)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	saveLoyalty(player)
+	loyalty[player] = nil
+	practicing[player] = nil
+	lastTip[player] = nil
+end)
+
+if IS_STUDIO then
+	print("[CafeExtras] Running. Saving only works in Studio if 'Enable Studio Access to API Services' is on.")
+end
+]]></ProtectedString>
+		</Properties>
+		<Item class="LocalScript" referent="RBXCAFEEXTRAS0000000000000000000000002">
+			<Properties>
+				<string name="Name">CafeExtrasClient</string>
+				<bool name="Disabled">false</bool>
+				<ProtectedString name="Source"><![CDATA[--[[
+	CafeExtrasClient: the loyalty card, tip jar window, practice till and pop-ups.
+	Leave it inside CafeExtras: the server gives every player a copy.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local gui = script.Parent
+local remote = ReplicatedStorage:WaitForChild("CafeExtrasEvent")
+
+local DARK = Color3.fromRGB(34, 29, 49)
+local LIGHT = Color3.fromRGB(241, 238, 252)
+local ACCENT = Color3.fromRGB(108, 77, 214)
+local GOOD = Color3.fromRGB(46, 204, 113)
+local BAD = Color3.fromRGB(231, 76, 60)
+
+local function corner(parent, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 10)
+	c.Parent = parent
+end
+
+local function label(parent, text, size)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.TextColor3 = LIGHT
+	l.Font = Enum.Font.Gotham
+	l.TextSize = size or 16
+	l.TextWrapped = true
+	l.Text = text
+	l.Size = UDim2.new(1, 0, 0, (size or 16) + 8)
+	l.Parent = parent
+	return l
+end
+
+local function button(parent, text, colour)
+	local b = Instance.new("TextButton")
+	b.BackgroundColor3 = colour or ACCENT
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 15
+	b.Text = text
+	b.AutoButtonColor = true
+	b.Size = UDim2.fromOffset(150, 40)
+	corner(b, 8)
+	b.Parent = parent
+	return b
+end
+
+local function window(name, height)
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.Size = UDim2.fromOffset(420, height)
+	f.BackgroundColor3 = DARK
+	f.Visible = false
+	corner(f, 14)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 14)
+	pad.Parent = f
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 8)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = f
+	-- Fits small phone screens
+	local scale = Instance.new("UIScale")
+	scale.Parent = f
+	local function fit()
+		local s = gui.AbsoluteSize
+		local want = math.min(1, (s.X - 24) / 420, (s.Y - 24) / height)
+		scale.Scale = math.max(0.55, want)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+	f.Parent = gui
+	return f
+end
+
+-- Pop-ups --------------------------------------------------------------------
+
+local toast = Instance.new("TextLabel")
+toast.Name = "Toast"
+toast.AnchorPoint = Vector2.new(0.5, 0)
+toast.Position = UDim2.new(0.5, 0, 0, 70)
+toast.Size = UDim2.fromOffset(360, 52)
+toast.BackgroundColor3 = DARK
+toast.TextColor3 = LIGHT
+toast.Font = Enum.Font.GothamBold
+toast.TextSize = 15
+toast.TextWrapped = true
+toast.Visible = false
+corner(toast, 10)
+toast.Parent = gui
+local toastId = 0
+local function showToast(title, text)
+	toastId = toastId + 1
+	local mine = toastId
+	toast.Text = tostring(title) .. (text and text ~= "" and ("\n" .. tostring(text)) or "")
+	toast.Visible = true
+	task.delay(4, function()
+		if toastId == mine then
+			toast.Visible = false
+		end
+	end)
+end
+
+-- Loyalty card ----------------------------------------------------------------
+
+local card = Instance.new("TextLabel")
+card.Name = "LoyaltyCard"
+card.AnchorPoint = Vector2.new(0, 1)
+card.Position = UDim2.new(0, 12, 1, -12)
+card.Size = UDim2.fromOffset(210, 30)
+card.BackgroundColor3 = DARK
+card.BackgroundTransparency = 0.15
+card.TextColor3 = LIGHT
+card.Font = Enum.Font.GothamBold
+card.TextSize = 14
+card.Visible = false
+corner(card, 8)
+card.Parent = gui
+
+local function showCard(info)
+	if type(info) ~= "table" then
+		return
+	end
+	local bits = {}
+	if info.show then
+		table.insert(bits, "\u{2615} " .. tostring(info.stamps) .. "/" .. tostring(info.needed) .. " stamps")
+	end
+	if info.regular then
+		table.insert(bits, "Regular")
+	end
+	card.Text = table.concat(bits, "  \u{00B7}  ")
+	card.Visible = #bits > 0 and (info.stamps > 0 or info.regular or info.visits > 1)
+end
+
+-- Tip jar ---------------------------------------------------------------------
+
+local tipWin = window("TipJar", 330)
+label(tipWin, "\u{1FAD9} Tip a staff member", 20).Font = Enum.Font.GothamBold
+local tipHint = label(tipWin, "Pick who to thank, then how many of your points to give.", 14)
+local staffBox = Instance.new("ScrollingFrame")
+staffBox.Size = UDim2.new(1, 0, 0, 120)
+staffBox.BackgroundTransparency = 1
+staffBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+staffBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+staffBox.ScrollBarThickness = 6
+local staffList = Instance.new("UIListLayout")
+staffList.Padding = UDim.new(0, 4)
+staffList.Parent = staffBox
+staffBox.Parent = tipWin
+local amountRow = Instance.new("Frame")
+amountRow.BackgroundTransparency = 1
+amountRow.Size = UDim2.new(1, 0, 0, 40)
+local amountLayout = Instance.new("UIListLayout")
+amountLayout.FillDirection = Enum.FillDirection.Horizontal
+amountLayout.Padding = UDim.new(0, 6)
+amountLayout.Parent = amountRow
+amountRow.Parent = tipWin
+local tipClose = button(tipWin, "Close", Color3.fromRGB(70, 64, 90))
+
+local pickedStaff = nil
+tipClose.MouseButton1Click:Connect(function()
+	tipWin.Visible = false
+end)
+
+local function openTipJar(staff, amounts)
+	for _, c in ipairs(staffBox:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	for _, c in ipairs(amountRow:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	pickedStaff = nil
+	if #staff == 0 then
+		tipHint.Text = "No staff are in this server right now. Come back later!"
+	else
+		tipHint.Text = "Pick who to thank, then how many of your points to give."
+	end
+	for _, s in ipairs(staff) do
+		local b = button(staffBox, s.name, Color3.fromRGB(58, 50, 84))
+		b.Size = UDim2.new(1, -8, 0, 34)
+		b.MouseButton1Click:Connect(function()
+			pickedStaff = s.id
+			for _, o in ipairs(staffBox:GetChildren()) do
+				if o:IsA("TextButton") then o.BackgroundColor3 = Color3.fromRGB(58, 50, 84) end
+			end
+			b.BackgroundColor3 = ACCENT
+		end)
+	end
+	for _, a in ipairs(amounts) do
+		local b = button(amountRow, tostring(a) .. " pts", GOOD)
+		b.Size = UDim2.fromOffset(100, 40)
+		b.MouseButton1Click:Connect(function()
+			if not pickedStaff then
+				showToast("Pick someone first", "Tap a staff member's name.")
+				return
+			end
+			remote:FireServer("tip", pickedStaff, a)
+			tipWin.Visible = false
+		end)
+	end
+	tipWin.Visible = true
+end
+
+-- Practice till ---------------------------------------------------------------
+
+local practiceButton = button(gui, gui:GetAttribute("PracticeText") or "PRACTICE TILL")
+practiceButton.Name = "PracticeButton"
+practiceButton.AnchorPoint = Vector2.new(0, 0.5)
+practiceButton.Position = UDim2.new(0, 10, 0.5, gui:GetAttribute("PracticeY") or 34)
+practiceButton.Size = UDim2.fromOffset(150, 40)
+practiceButton.Visible = false
+
+local pWin = window("PracticeTill", 420)
+local pTitle = label(pWin, "Practice till", 20)
+pTitle.Font = Enum.Font.GothamBold
+local pOrder = label(pWin, "", 18)
+pOrder.Size = UDim2.new(1, 0, 0, 52)
+local pTray = label(pWin, "", 14)
+pTray.Size = UDim2.new(1, 0, 0, 40)
+local menuGrid = Instance.new("Frame")
+menuGrid.BackgroundTransparency = 1
+menuGrid.Size = UDim2.new(1, 0, 0, 180)
+local grid = Instance.new("UIGridLayout")
+grid.CellSize = UDim2.fromOffset(122, 40)
+grid.CellPadding = UDim2.fromOffset(6, 6)
+grid.Parent = menuGrid
+menuGrid.Parent = pWin
+local pRow = Instance.new("Frame")
+pRow.BackgroundTransparency = 1
+pRow.Size = UDim2.new(1, 0, 0, 40)
+local pRowLayout = Instance.new("UIListLayout")
+pRowLayout.FillDirection = Enum.FillDirection.Horizontal
+pRowLayout.Padding = UDim.new(0, 6)
+pRowLayout.Parent = pRow
+pRow.Parent = pWin
+local serveButton = button(pRow, "Serve", GOOD)
+serveButton.Size = UDim2.fromOffset(120, 40)
+local clearButton = button(pRow, "Clear", Color3.fromRGB(70, 64, 90))
+clearButton.Size = UDim2.fromOffset(120, 40)
+local quitButton = button(pRow, "Stop", BAD)
+quitButton.Size = UDim2.fromOffset(120, 40)
+
+local session = nil -- { menu, wanted = {item=count}, tray = {item=count}, correct, mistakes, ends }
+
+local function newOrder()
+	local wanted = {}
+	local lines = {}
+	for _ = 1, math.random(1, 3) do
+		local item = session.menu[math.random(1, #session.menu)]
+		wanted[item] = (wanted[item] or 0) + 1
+	end
+	for item, n in pairs(wanted) do
+		table.insert(lines, tostring(n) .. "x " .. item)
+	end
+	table.sort(lines)
+	session.wanted = wanted
+	session.tray = {}
+	pOrder.Text = "Customer wants: " .. table.concat(lines, ", ")
+	pTray.Text = "Tray: (empty)"
+end
+
+local function showTray()
+	local lines = {}
+	for item, n in pairs(session.tray) do
+		table.insert(lines, tostring(n) .. "x " .. item)
+	end
+	table.sort(lines)
+	pTray.Text = "Tray: " .. (#lines > 0 and table.concat(lines, ", ") or "(empty)")
+end
+
+local function sameOrder(a, b)
+	for k, v in pairs(a) do
+		if b[k] ~= v then return false end
+	end
+	for k, v in pairs(b) do
+		if a[k] ~= v then return false end
+	end
+	return true
+end
+
+local function startPractice(menu, seconds)
+	for _, c in ipairs(menuGrid:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	session = { menu = menu, correct = 0, mistakes = 0, ends = os.clock() + seconds }
+	for _, item in ipairs(menu) do
+		local b = button(menuGrid, item, Color3.fromRGB(58, 50, 84))
+		b.MouseButton1Click:Connect(function()
+			if not session then return end
+			session.tray[item] = (session.tray[item] or 0) + 1
+			showTray()
+		end)
+	end
+	newOrder()
+	pWin.Visible = true
+	task.spawn(function()
+		while session and os.clock() < session.ends do
+			pTitle.Text = string.format("Practice till  \u{00B7}  %ds left  \u{00B7}  %d served", math.ceil(session.ends - os.clock()), session.correct)
+			task.wait(0.25)
+		end
+		if session then
+			local s = session
+			session = nil
+			pTitle.Text = "Time's up!"
+			remote:FireServer("practiceEnd", s.correct, s.mistakes)
+		end
+	end)
+end
+
+serveButton.MouseButton1Click:Connect(function()
+	if not session then return end
+	if sameOrder(session.wanted, session.tray) then
+		session.correct = session.correct + 1
+		newOrder()
+	else
+		session.mistakes = session.mistakes + 1
+		showToast("Not quite", "Check the order and try again.")
+	end
+end)
+clearButton.MouseButton1Click:Connect(function()
+	if session then
+		session.tray = {}
+		showTray()
+	end
+end)
+quitButton.MouseButton1Click:Connect(function()
+	session = nil
+	pWin.Visible = false
+end)
+practiceButton.MouseButton1Click:Connect(function()
+	if not session then
+		remote:FireServer("practiceStart")
+	end
+end)
+
+-- From the server ---------------------------------------------------------------
+
+remote.OnClientEvent:Connect(function(kind, a, b, c)
+	if kind == "notify" then
+		showToast(a, b)
+	elseif kind == "loyalty" then
+		showCard(a)
+	elseif kind == "tipjar" then
+		openTipJar(type(a) == "table" and a or {}, type(b) == "table" and b or {})
+	elseif kind == "practiceAllowed" then
+		practiceButton.Visible = a == true
+	elseif kind == "practiceGo" then
+		startPractice(a, b)
+	elseif kind == "practiceDone" then
+		pOrder.Text = string.format("You served %d order%s (%d mistake%s). Your best: %d.", a, a == 1 and "" or "s", b, b == 1 and "" or "s", c)
+		pTray.Text = "Press " .. practiceButton.Text .. " to try again."
+		task.delay(6, function()
+			if not session then pWin.Visible = false end
+		end)
+	end
+end)
+
+remote:FireServer("ready")
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>

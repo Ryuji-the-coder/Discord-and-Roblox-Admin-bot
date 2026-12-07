@@ -1,0 +1,1637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff dashboard</title>
+<meta name="theme-color" content="#14151a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dungeons Cafe">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icon-192.png" type="image/png">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+<script src="/features.js" defer></script>
+<script src="/personal.js" defer></script>
+</head>
+<body>
+
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="card login-card">
+    <div class="login-photo"><img id="loginPhoto" alt="" hidden></div>
+    <div class="brand">
+      <img id="loginIcon" class="brand-icon" alt="" width="56" height="56" hidden>
+      <div>
+        <h1 id="loginName">Staff dashboard</h1>
+        <p class="muted">Staff dashboard</p>
+      </div>
+    </div>
+    <p id="loginMessage" class="login-message" hidden></p>
+    <label class="field">Username
+      <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>
+    </label>
+    <label class="field">Password
+      <input id="password" type="password" autocomplete="current-password" required>
+    </label>
+    <label id="codeField" class="field" hidden>Code from your authenticator app
+      <input id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="123456">
+      <span class="muted small">Lost your phone? Type one of your backup codes instead.</span>
+    </label>
+    <button type="submit" id="loginButton" class="primary">Log in</button>
+    <p id="loginError" class="error" role="alert"></p>
+  </form>
+  <form id="mustChangeForm" class="card login-card" hidden>
+    <h1>Choose your own password</h1>
+    <p class="muted">You logged in with a temporary password. Pick your own now. Only you will know it.</p>
+    <label class="field">New password (10+ characters)
+      <input id="mcPass" type="password" autocomplete="new-password" minlength="10" required>
+    </label>
+    <label class="field">Type it again
+      <input id="mcPass2" type="password" autocomplete="new-password" minlength="10" required>
+    </label>
+    <button type="submit" id="mcButton" class="primary">Save my password</button>
+    <button type="button" id="mcLogout" class="link">Log out</button>
+    <p id="mcError" class="error" role="alert"></p>
+  </form>
+</section>
+
+<section id="setup" class="login" hidden>
+  <form id="setupForm" class="card login-card">
+    <div class="login-photo"><img id="setupPhoto" alt="" hidden></div>
+    <div class="brand">
+      <img id="setupIcon" class="brand-icon" alt="" width="56" height="56" hidden>
+      <div>
+        <h1>Set up your account</h1>
+        <p id="setupGroup" class="muted">Staff dashboard</p>
+      </div>
+    </div>
+    <p id="setupIntro" class="setup-intro"></p>
+    <div id="setupVerify" class="verify-box" hidden>
+      <strong>First, verify your Roblox account</strong>
+      <ol>
+        <li>Go to the Discord server.</li>
+        <li>Type <code>/verify</code> followed by your Roblox username, for example <code>/verify Builderman</code>.</li>
+        <li>Follow the bot's steps (you add a short code to your Roblox profile, then click <em>I've added it</em>).</li>
+        <li>Come back here and click <strong>Check again</strong>.</li>
+      </ol>
+      <button id="setupRecheck" type="button" class="primary">Check again</button>
+    </div>
+    <p id="setupVerified" class="verified-line" hidden></p>
+    <div id="setupFields">
+      <label class="field">Choose a username (3 to 20 letters or numbers, no spaces)
+        <input id="setupName" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>
+      </label>
+      <label class="field">Choose a password (10 or more characters)
+        <input id="setupPass" type="password" autocomplete="new-password" minlength="10" required>
+      </label>
+      <label class="field">Type the password again
+        <input id="setupConfirm" type="password" autocomplete="new-password" minlength="10" required>
+      </label>
+      <button type="submit" class="primary spaced">Create my account</button>
+    </div>
+    <p id="setupError" class="error" role="alert"></p>
+    <p class="muted small">Already have an account? <a href="/">Log in</a></p>
+  </form>
+</section>
+
+<div id="app" class="shell" hidden>
+  <!-- ============================== SIDEBAR ============================== -->
+  <aside id="sidebar" class="sidebar" aria-label="Sections">
+    <div class="side-brand">
+      <img id="sideIcon" class="brand-icon" alt="" width="40" height="40" hidden>
+      <div>
+        <strong id="sideName">Staff dashboard</strong>
+        <span class="muted small-line">Staff dashboard</span>
+      </div>
+    </div>
+    <label id="serverPick" class="server-pick" hidden>
+      <span class="nav-group">Discord server</span>
+      <select id="serverSelect" aria-label="Discord server"></select>
+    </label>
+    <nav id="nav" class="nav">
+      <p class="nav-group">Main</p>
+      <button type="button" data-page="overview"><span class="ico" aria-hidden="true">◎</span>Overview</button>
+      <button type="button" data-page="players"><span class="ico" aria-hidden="true">☺</span>Players</button>
+      <button type="button" data-page="team"><span class="ico" aria-hidden="true">☻</span>Team</button>
+      <button type="button" data-page="todo"><span class="ico" aria-hidden="true">☐</span>Team to-do</button>
+      <button type="button" data-page="calendar"><span class="ico" aria-hidden="true">▦</span>Calendar</button>
+      <p class="nav-group">Roblox</p>
+      <button type="button" data-page="group"><span class="ico" aria-hidden="true">♜</span>Group &amp; ranks</button>
+      <button type="button" data-page="game"><span class="ico" aria-hidden="true">▶</span>Games &amp; servers</button>
+      <button type="button" data-page="quiz" data-perm="quiz ranks lists"><span class="ico" aria-hidden="true">✓</span>Quiz Centre</button>
+      <button type="button" data-page="points" data-perm="lists"><span class="ico" aria-hidden="true">★</span>Cafe points</button>
+      <button type="button" data-page="mods"><span class="ico" aria-hidden="true">⚑</span>In-game moderators</button>
+      <p class="nav-group">Staff tools</p>
+      <button type="button" data-page="sessions" data-perm="host lists"><span class="ico" aria-hidden="true">⏱</span>Shifts &amp; training</button>
+      <button type="button" data-page="activity" data-perm="lists host ranks"><span class="ico" aria-hidden="true">☑</span>Staff activity</button>
+      <button type="button" data-page="profile" data-perm="lists ranks"><span class="ico" aria-hidden="true">☻</span>Staff profiles</button>
+      <button type="button" data-page="promotions"><span class="ico" aria-hidden="true">⬆</span>Promotion requests</button>
+      <button type="button" data-page="training" data-perm="lists ranks host"><span class="ico" aria-hidden="true">✪</span>Staff training</button>
+      <button type="button" data-page="hub" data-perm="lists ranks host accounts"><span class="ico" aria-hidden="true">♥</span>Staff hub</button>
+      <button type="button" data-page="stats"><span class="ico" aria-hidden="true">▤</span>Stats</button>
+      <button type="button" data-page="trends" data-perm="lists discordtools"><span class="ico" aria-hidden="true">↗</span>Trends</button>
+      <button type="button" data-page="announce" data-perm="announce"><span class="ico" aria-hidden="true">✎</span>Announcements</button>
+      <button type="button" data-page="moderation" data-perm="lists"><span class="ico" aria-hidden="true">⚖</span>Moderation</button>
+      <button type="button" data-page="appeals" data-perm="lists gameban groupban discordtools"><span class="ico" aria-hidden="true">⚐</span>Ban appeals</button>
+      <button type="button" data-page="approvals" data-perm="groupban gameban bulk shutdown ranks groupkick"><span class="ico" aria-hidden="true">✔</span>Approvals</button>
+      <button type="button" data-page="bugs" data-perm="lists discordtools"><span class="ico" aria-hidden="true">🐞</span>Bug reports</button>
+      <button type="button" data-page="partners" data-perm="announce"><span class="ico" aria-hidden="true">🤝</span>Partners</button>
+      <button type="button" data-page="discord" data-perm="announce discordtools"><span class="ico" aria-hidden="true">#</span>Discord</button>
+      <button type="button" data-page="records" data-perm="lists"><span class="ico" aria-hidden="true">☰</span>Lists &amp; records</button>
+      <button type="button" data-page="apps" data-perm="lists ranks"><span class="ico" aria-hidden="true">✉</span>Applications &amp; tickets</button>
+      <p class="nav-group">Admin</p>
+      <button type="button" data-page="staff" data-perm="accounts"><span class="ico" aria-hidden="true">⚙</span>Staff accounts</button>
+      <button type="button" data-page="adminlog" data-perm="owner"><span class="ico" aria-hidden="true">☰</span>Admin log</button>
+      <button type="button" data-page="addons" data-perm="accounts"><span class="ico" aria-hidden="true">✚</span>Add-ons</button>
+      <button type="button" data-page="account"><span class="ico" aria-hidden="true">◉</span>My account</button>
+      <button type="button" data-page="help" data-perm="owner" data-help-nav="1"><span class="ico" aria-hidden="true">?</span>Help guide</button>
+    </nav>
+    <div class="side-foot">
+      <div class="me-row">
+        <span id="meAvatar" class="avatar" aria-hidden="true"></span>
+        <label class="me-status"><span class="sr-only">My status</span>
+          <select id="meStatus" aria-label="My status"><option value="">No status</option><option value="available">🟢 Available</option><option value="busy">🔴 Busy</option><option value="away">🌙 Away</option></select>
+        </label>
+      </div>
+      <p id="meLine" class="me"></p>
+      <button id="logout" type="button">Log out</button>
+    </div>
+  </aside>
+  <div id="scrim" class="scrim" hidden></div>
+
+  <!-- ============================== CONTENT ============================== -->
+  <main class="content">
+    <header class="topbar">
+      <button id="menuBtn" type="button" class="icon-btn" aria-label="Open menu">☰</button>
+      <h1 id="pageTitle" class="page-title">Overview</h1>
+      <form id="globalSearch" class="global-search" role="search">
+        <input id="globalInput" placeholder="Find a player…  (press /)" maxlength="40" aria-label="Find a Roblox player">
+      </form>
+      <button id="jumpBtn" type="button" class="top-icon" aria-label="Quick jump (Ctrl+K)" title="Quick jump (Ctrl+K)">⌕</button>
+      <div class="bell-wrap">
+        <button id="bellBtn" type="button" class="top-icon" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">🔔<span id="bellCount" class="bell-count" hidden></span></button>
+        <div id="bellBox" class="bell-box card" hidden></div>
+      </div>
+      <button id="refresh" type="button">Refresh</button>
+    </header>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+    <div id="teamNotice" class="team-notice" role="note" hidden>
+      <strong>📌 Team notice</strong>
+      <p id="teamNoticeText"></p>
+      <p id="teamNoticeBy" class="muted small"></p>
+      <button id="teamNoticeOk" type="button">Got it</button>
+    </div>
+
+    <!-- ------------------------------ OVERVIEW ------------------------------ -->
+    <section class="page" data-page="overview">
+      <header class="hero">
+        <img id="heroPhoto" class="hero-photo" alt="" hidden>
+        <div class="hero-shade"></div>
+        <div class="hero-body">
+          <div class="brand">
+            <img id="heroIcon" class="brand-icon" alt="" width="64" height="64" hidden>
+            <div>
+              <h2 id="groupName" class="hero-title">Staff dashboard</h2>
+              <p id="botLine" class="muted"></p>
+            </div>
+          </div>
+          <label class="auto"><input id="autoRefresh" type="checkbox"> Auto-refresh every minute</label>
+        </div>
+      </header>
+      <section id="attentionCard" class="card attention spaced-bottom" data-card="attention" hidden>
+        <h3>Needs attention</h3>
+        <ul id="attentionList" class="list"></ul>
+      </section>
+
+      <section class="stats" aria-label="Numbers" data-card="numbers">
+        <div class="stat"><span class="stat-label">Group members</span><span id="statMembers" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Playing now</span><span id="statPlaying" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Game visits</span><span id="statVisits" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Game likes</span><span id="statLikes" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Join requests waiting</span><span id="statJoin" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Staff actions today</span><span id="statToday" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Strikes (7 days)</span><span id="statStrikes" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">In-game moderators</span><span id="statMods" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Temporary group bans</span><span id="statTemp" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Linked Discord accounts</span><span id="statLinked" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">Waiting for quiz promotion</span><span id="statQuiz" class="stat-value">–</span></div>
+        <div class="stat"><span class="stat-label">On the watchlist</span><span id="statWatch" class="stat-value">–</span></div>
+      </section>
+
+      <div class="grid">
+        <section class="card wide" data-card="chart">
+          <h3>Staff actions, last 14 days</h3>
+          <p id="chartNote" class="muted small"></p>
+          <div id="chart" class="chart" role="img" aria-label="Staff actions per day"></div>
+        </section>
+        <section class="card" data-card="health">
+          <h3>Bot health</h3>
+          <ul id="health" class="health"></ul>
+        </section>
+        <section class="card" data-card="quick">
+          <h3>Quick actions</h3>
+          <div class="quick">
+            <button type="button" data-go="players">Look up a player</button>
+            <button type="button" data-go="group" data-focus="joinList">Join requests</button>
+            <button type="button" data-go="announce" data-perm="announce">Post an announcement</button>
+            <button type="button" data-go="sessions" data-perm="host">Host or book a shift</button>
+            <button type="button" data-go="quiz" data-perm="quiz ranks lists">Quiz Centre</button>
+            <button type="button" data-go="moderation" data-perm="lists">Search history</button>
+            <button type="button" data-go="game">Game stats</button>
+            <button type="button" data-go="staff" data-perm="accounts">Staff accounts</button>
+          </div>
+        </section>
+        <section class="card wide" data-perm="host lists" data-card="running">
+          <h3>Running now</h3>
+          <ul id="runningOverview" class="list slots"></ul>
+        </section>
+        <section class="card wide" data-perm="host lists" data-card="comingup">
+          <h3>Coming up</h3>
+          <ul id="comingUp" class="list"></ul>
+        </section>
+        <section class="card" data-card="starred">
+          <h3>⭐ Starred players</h3>
+          <ul id="starredList" class="list"></ul>
+          <p class="muted small">Star a player from their page to keep them here.</p>
+        </section>
+        <section class="card" data-card="links" id="linksCard" hidden>
+          <h3>Useful links</h3>
+          <ul id="linksList" class="list"></ul>
+        </section>
+        <section class="card wide" data-card="recent">
+          <h3>Recent activity</h3>
+          <ul id="recent" class="list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ PLAYERS ------------------------------ -->
+    <section class="page" data-page="players" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Player lookup</h3>
+          <form id="lookupForm" class="row">
+            <input id="lookupInput" placeholder="Roblox username or user ID" maxlength="40" required>
+            <button type="submit" class="primary">Look up</button>
+          </form>
+          <div id="recentPlayersWrap" class="chips-wrap" hidden>
+            <span class="muted small-line">Recently viewed:</span>
+            <div id="recentPlayers" class="chips"></div>
+          </div>
+
+          <div id="player" hidden>
+            <div class="player-top">
+              <img id="pAvatarFull" class="avatar-full" alt="" width="150" height="150" hidden>
+              <div class="player-main">
+                <div class="player-head">
+                  <img id="pAvatar" alt="" width="72" height="72">
+                  <div>
+                    <h3><a id="pName" target="_blank" rel="noopener noreferrer"></a></h3>
+                    <p id="pMeta" class="muted"></p>
+                    <div class="buttons tight">
+                      <button id="copyId" type="button" class="small-btn">Copy user ID</button>
+                      <button id="copyLink" type="button" class="small-btn">Copy profile link</button>
+                    </div>
+                  </div>
+                </div>
+                <p id="pBannedNote" class="warn-note" hidden>This Roblox account is banned by Roblox.</p>
+                <p id="pWatchNote" class="warn-note" hidden></p>
+                <p id="pDescription" class="description" hidden></p>
+              </div>
+            </div>
+            <dl class="facts">
+              <dt>Group rank</dt><dd id="pRank"></dd>
+              <dt>Account age</dt><dd id="pAge"></dd>
+              <dt>Previous names</dt><dd id="pPastNames"></dd>
+              <dt>Group ban</dt><dd id="pGroupBan"></dd>
+              <dt>Game ban</dt><dd id="pGameBan"></dd>
+              <dt>Strikes</dt><dd id="pStrikes"></dd>
+              <dt>Cafe points</dt><dd id="pPoints"></dd>
+              <dt>Moderator</dt><dd id="pMod"></dd>
+              <dt>Discord</dt><dd id="pDiscord"></dd>
+              <dt>Quiz Centre</dt><dd id="pQuiz"></dd>
+              <dt>In game now</dt><dd id="pInGame"></dd>
+            </dl>
+
+            <label class="field">Reason / note (goes in the log, and on the watchlist)
+              <input id="aReason" maxlength="300" placeholder="Why">
+            </label>
+
+            <h4>Group</h4>
+            <div class="buttons">
+              <button data-action="promote">Promote</button>
+              <button data-action="demote">Demote</button>
+              <select id="aRank" aria-label="Rank"></select>
+              <button data-action="setrank">Set rank</button>
+              <button data-action="groupkick" data-confirm="Kick this player from the group?" class="warn">Group kick</button>
+              <button data-action="groupban" data-confirm="Ban this player from the group?" class="danger">Group ban</button>
+              <button data-action="groupunban">Group unban</button>
+            </div>
+            <div class="buttons spaced">
+              <select id="aTempHours" aria-label="Temporary ban length">
+                <option value="1">1 hour</option>
+                <option value="6">6 hours</option>
+                <option value="24" selected>1 day</option>
+                <option value="72">3 days</option>
+                <option value="168">1 week</option>
+                <option value="720">30 days</option>
+              </select>
+              <button data-action="grouptempban" data-confirm="Temporarily ban this player from the group?" class="danger">Group temp ban</button>
+            </div>
+
+            <h4>Game</h4>
+            <label class="field">Message the player sees (game ban or warning)
+              <input id="aMessage" maxlength="200" placeholder="Optional for bans, needed for warnings">
+            </label>
+            <div class="buttons">
+              <select id="aHours" aria-label="Ban length">
+                <option value="1">1 hour</option>
+                <option value="24">1 day</option>
+                <option value="72">3 days</option>
+                <option value="168" selected>1 week</option>
+                <option value="720">30 days</option>
+                <option value="0">Permanent</option>
+              </select>
+              <button data-action="gameban" data-confirm="Ban this player from the game?" class="danger">Game ban</button>
+              <button data-action="gameunban">Game unban</button>
+              <button data-action="gamekick" data-confirm="Kick this player from the game?" class="warn">Game kick</button>
+              <button data-action="gamewarn">Game warn</button>
+            </div>
+
+            <h4>Staff</h4>
+            <div class="buttons">
+              <button data-action="strike" class="warn">Give strike</button>
+              <button data-action="clearstrikes" data-confirm="Clear all of this player's strikes?">Clear strikes</button>
+              <button data-action="note">Save note</button>
+              <button data-action="addmod" data-confirm="Make this player a moderator in all your games?">Make moderator</button>
+              <button data-action="removemod" data-confirm="Remove this player as moderator from all your games?">Remove moderator</button>
+              <button data-action="unlink" data-confirm="Unlink this player's Discord account?">Unlink Discord</button>
+              <button data-action="watch">Add to watchlist</button>
+              <button data-action="unwatch" data-confirm="Take this player off the watchlist?">Remove from watchlist</button>
+            </div>
+
+            <h4>Quiz Centre</h4>
+            <div class="buttons">
+              <button data-action="quizblacklist" data-confirm="Stop this player taking the Trainee quiz?" class="warn">Quiz blacklist</button>
+              <button data-action="quizunblacklist">Remove from quiz blacklist</button>
+              <button data-action="quizretake">Let them retake the quiz now</button>
+            </div>
+
+            <div data-perm="dm">
+            <h4>Discord message</h4>
+            <label class="field">Title (shown in bold at the top)
+              <input id="aDmTitle" maxlength="120" placeholder="Message from the staff team" autocapitalize="sentences">
+            </label>
+            <div class="dm-title-picks small">
+              <span class="muted">Quick picks:</span>
+              <button type="button" class="chip" data-dmtitle="Message from the staff team">Message from the staff team</button>
+              <button type="button" class="chip" data-dmtitle="Message from {me}">Message from {me}</button>
+              <button type="button" class="chip" data-dmtitle="Message from {me} (Dungeons Cafe staff)">Message from {me} (Dungeons Cafe staff)</button>
+            </div>
+            <p class="small muted">You can use <code>{me}</code> for your Roblox name, <code>{player}</code> for theirs and <code>{date}</code> for today's date. Your title is remembered for next time.</p>
+            <p class="small">Preview: <strong id="aDmPreview"></strong></p>
+            <label class="field">Sent as a DM to the Discord account they linked with /verify
+              <textarea id="aDm" rows="3" maxlength="1800" placeholder="Your message"></textarea>
+            </label>
+            <div class="buttons spaced">
+              <button data-action="dm">Send Discord DM</button>
+            </div>
+            </div>
+
+            <h4>Staff notes</h4>
+            <ul id="pNotes" class="list"></ul>
+
+            <div class="two-col">
+              <div>
+                <h4>Strikes</h4>
+                <ul id="pStrikeList" class="list"></ul>
+              </div>
+              <div>
+                <h4>History</h4>
+                <ul id="pHistory" class="list"></ul>
+              </div>
+            </div>
+            <div id="pExtra" class="p-extra" hidden></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ GROUP ------------------------------ -->
+    <section class="page" data-page="group" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Group details</h3>
+          <dl id="gInfo" class="facts"></dl>
+          <p id="gDescription" class="description" hidden></p>
+        </section>
+        <section class="card wide">
+          <h3>Ranks</h3>
+          <p class="muted small">Every rank, lowest first, with how many members hold it. Protected ranks can't be changed through the bot.</p>
+          <div class="table-wrap"><table class="table"><thead><tr><th>Rank</th><th>Name</th><th>Members</th><th></th></tr></thead><tbody id="gRoles"></tbody></table></div>
+          <ul id="gRoleMembers" class="list spaced"></ul>
+        </section>
+        <section class="card" data-perm="joinrequests bulk lists">
+          <h3>Join requests</h3>
+          <div class="buttons">
+            <button id="joinLoad" type="button">Show join requests</button>
+            <button id="joinAcceptAll" type="button" data-perm="bulk" data-confirm="Accept every waiting join request?">Accept all</button>
+            <button id="joinDeclineAll" type="button" data-perm="bulk" class="warn" data-confirm="Decline every waiting join request?">Decline all</button>
+          </div>
+          <p id="joinNote" class="muted small"></p>
+          <ul id="joinList" class="list"></ul>
+        </section>
+        <section class="card" data-perm="bulk">
+          <h3>Bulk actions</h3>
+          <label class="field">Usernames (one per line, up to 25)
+            <textarea id="bulkUsers" rows="5" placeholder="PlayerOne&#10;PlayerTwo"></textarea>
+          </label>
+          <label class="field">What to do
+            <select id="bulkWhat">
+              <option value="setrank">Set their rank</option>
+              <option value="strike">Give a strike</option>
+              <option value="note">Add a note</option>
+              <option value="dm">Send a Discord DM</option>
+              <option value="gamekick">Kick from the game</option>
+              <option value="groupkick">Remove from the group</option>
+            </select>
+          </label>
+          <label class="field" id="bulkRankBox">New rank
+            <select id="bulkRank"></select>
+          </label>
+          <label class="field" id="bulkReasonBox"><span id="bulkReasonLabel">Reason (goes in the log)</span>
+            <textarea id="bulkReason" rows="2" maxlength="1800"></textarea>
+          </label>
+          <div class="buttons spaced"><button id="bulkGo" type="button" class="primary">Do it for everyone</button></div>
+          <div id="bulkProgress" class="small" hidden><progress id="bulkBar" max="1" value="0"></progress> <span id="bulkCount"></span></div>
+          <ul id="bulkResults" class="list small"></ul>
+          <p id="bulkResult" class="muted small"></p>
+        </section>
+        <section class="card" data-perm="lists">
+          <h3>Group bans</h3>
+          <button id="gBansLoad" type="button">Show group bans</button>
+          <ul id="gBansList" class="list spaced"></ul>
+        </section>
+        <section class="card" data-perm="lists">
+          <h3>Roblox audit log</h3>
+          <div class="buttons">
+            <select id="auditType" aria-label="Which actions">
+              <option value="">Everything</option>
+              <option value="ChangeRank">Rank changes</option>
+              <option value="AcceptJoinRequest">Accepted join requests</option>
+              <option value="DeclineJoinRequest">Declined join requests</option>
+              <option value="RemoveMember">Kicks</option>
+              <option value="BanMember">Bans</option>
+              <option value="UnbanMember">Unbans</option>
+              <option value="PostStatus">Group shouts</option>
+            </select>
+            <button id="auditLoad" type="button">Show</button>
+          </div>
+          <ul id="auditList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ GAME ------------------------------ -->
+    <section class="page" data-page="game" hidden>
+      <div id="gamesList" class="games"></div>
+      <div class="grid">
+        <section class="card wide">
+          <div class="card-head">
+            <h3>Who's in game now</h3>
+            <button id="liveRefresh" type="button" class="small-btn">Refresh</button>
+          </div>
+          <p id="liveSummary" class="muted small"></p>
+          <input id="liveFilter" placeholder="Find a player in game…" autocapitalize="none" spellcheck="false" maxlength="40" aria-label="Find a player in game">
+          <div id="liveGames" class="live-games spaced"></div>
+        </section>
+        <section class="card" data-perm="shutdown">
+          <h3>Restart servers</h3>
+          <p class="muted small">Players see your message with a countdown, then the servers close and they rejoin fresh ones. Use after publishing an update, or in an emergency.</p>
+          <label class="field">Message for players
+            <select id="shutdownPreset"></select>
+          </label>
+          <label class="field" id="shutdownCustomField" hidden>Your message (max 200 characters, filtered by Roblox)
+            <textarea id="shutdownCustom" rows="2" maxlength="200" placeholder="e.g. Back in 5 minutes with new drinks!"></textarea>
+          </label>
+          <p id="shutdownPreview" class="preview"></p>
+          <div class="two-col">
+            <label class="field">Countdown
+              <select id="shutdownSeconds"></select>
+            </label>
+            <label class="field">Which game
+              <select id="shutdownGame" class="game-picker"></select>
+            </label>
+          </div>
+          <div class="buttons spaced">
+            <button id="shutdown" type="button" class="danger">Restart servers</button>
+          </div>
+        </section>
+        <section class="card" data-perm="lists">
+          <h3>Game bans</h3>
+          <div class="row">
+            <input id="gameBanFilter" placeholder="Filter by name or reason" maxlength="40">
+            <button id="gameBansLoad" type="button">Show</button>
+          </div>
+          <ul id="gameBansList" class="list spaced"></ul>
+        </section>
+        <section class="card" id="lockCard" hidden>
+          <h3>Staff-only mode</h3>
+          <p id="lockState" class="small"></p>
+          <label class="field">What customers see (optional)<input id="lockMsg" maxlength="150" placeholder="e.g. Closed for staff training, back at 7pm!"></label>
+          <div class="buttons spaced"><button type="button" id="lockOn" class="warn">Staff only</button><button type="button" id="lockOff">Open to everyone</button></div>
+        </section>
+        <section class="card" id="restartsCard" hidden>
+          <h3>Scheduled restarts</h3>
+          <p class="muted small">Players get warnings 10, 5 and 1 minutes before, then the countdown.</p>
+          <form id="restartForm" class="stack">
+            <label class="field">When (UK time)<input id="rsAt" type="datetime-local" required></label>
+            <label class="field">Repeat<select id="rsRepeat"><option value="none">Just once</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
+            <label class="field">Message for players<select id="rsPreset"></select></label>
+            <label class="field" id="rsCustomField" hidden>Your message<textarea id="rsCustom" rows="2" maxlength="200"></textarea></label>
+            <label class="field">Countdown<select id="rsSeconds"></select></label>
+            <div class="buttons spaced"><button type="submit" class="primary">Book restart</button></div>
+          </form>
+          <ul id="rsList" class="list spaced"></ul>
+        </section>
+        <section class="card wide" id="specialsCard" hidden>
+          <h3>Specials board</h3>
+          <p class="muted small">Shown on the board in the game (a part called SpecialsBoard) and in Discord. Up to 6.</p>
+          <label class="field">Heading<input id="spTitle" maxlength="40" placeholder="Today's specials"></label>
+          <div id="spItems" class="stack"></div>
+          <div class="buttons spaced"><button type="button" id="spAdd">Add a special</button></div>
+          <label class="switch-row"><input type="checkbox" id="spAnnounce"><span>Also announce them in the game now</span></label>
+          <div class="buttons spaced"><button type="button" id="spSave" class="primary">Save specials</button><button type="button" id="spClear">Clear all</button></div>
+          <p id="spUpdated" class="muted small"></p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ QUIZ CENTRE ------------------------------ -->
+    <section class="page" data-page="quiz" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Quiz Centre</h3>
+          <p id="qNote" class="preview"></p>
+          <dl id="qInfo" class="facts"></dl>
+        </section>
+        <section class="card wide">
+          <h3>Check a player's quiz</h3>
+          <form id="qLookupForm" class="row">
+            <input id="qLookupInput" placeholder="Roblox username or user ID" maxlength="40" autocapitalize="none" spellcheck="false" required>
+            <button type="submit" class="primary">Check</button>
+          </form>
+          <div id="qPlayer" hidden>
+            <h4 id="qPlayerName"></h4>
+            <dl id="qRecord" class="facts compact"></dl>
+            <div class="buttons spaced">
+              <button id="qRetake" type="button" hidden>Let them retake now</button>
+              <button id="qBlToggle" type="button" class="warn" hidden>Quiz blacklist</button>
+              <button id="qOpenPlayer" type="button">Open in Players</button>
+            </div>
+          </div>
+        </section>
+        <section class="card" data-perm="ranks lists">
+          <h3>Waiting for promotion</h3>
+          <p class="muted small">They passed, but the game couldn't promote them. The game also tries again when they rejoin the Quiz Centre.</p>
+          <ul id="qPending" class="list spaced"></ul>
+          <div class="buttons spaced"><button id="qClearRanked" type="button" hidden>Remove people who already have the rank</button></div>
+        </section>
+        <section class="card">
+          <h3>Quiz blacklist</h3>
+          <p class="muted small">These players can't take the Trainee quiz. If they're in the Quiz Centre, they're removed within seconds.</p>
+          <form id="qBlForm" class="stack" data-perm="quiz">
+            <label class="field">Roblox username
+              <input id="qBlUser" maxlength="40" autocapitalize="none" spellcheck="false">
+            </label>
+            <label class="field">Reason (staff only)
+              <input id="qBlReason" maxlength="300" placeholder="e.g. Shared the answers">
+            </label>
+            <div class="buttons spaced"><button type="submit" class="warn">Blacklist</button></div>
+          </form>
+          <ul id="qBlList" class="list spaced"></ul>
+          <div class="buttons spaced"><button id="qResync" type="button" data-perm="quiz">Copy the blacklist to every game again</button></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ SHIFTS & TRAINING ------------------------------ -->
+    <section class="page" data-page="sessions" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Running now</h3>
+          <ul id="runningList" class="list slots"></ul>
+        </section>
+        <section class="card" data-perm="host">
+          <h3>Host now</h3>
+          <p class="muted small">Tells everyone in the main game and posts in your Discord announcements channel.</p>
+          <div class="two-col">
+            <label class="field">What are you hosting?
+              <select id="hostType"></select>
+            </label>
+            <label class="field">Starts
+              <select id="hostStarts"></select>
+            </label>
+            <label class="field">Host (Roblox username)
+              <input id="hostName" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="Leave empty for you">
+            </label>
+            <label class="field">Note (optional)
+              <input id="hostNote" maxlength="150" placeholder="e.g. Trainees only">
+            </label>
+          </div>
+          <p id="hostPreview" class="preview"></p>
+          <p id="hostWhere" class="muted small"></p>
+          <div class="buttons spaced"><button id="hostGo" type="button" class="primary">Announce it</button></div>
+        </section>
+        <section class="card" data-perm="host">
+          <h3>Conclude a session</h3>
+          <p class="muted small">Tells the main game and your Discord announcements channel it has finished, and how long it lasted. Also in Discord: /concludeshift and /concludetraining.</p>
+          <p id="openNote" class="preview"></p>
+          <label class="field">Host (Roblox username)
+            <input id="endHost" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="Leave empty for you">
+          </label>
+          <label class="field">Note (optional)
+            <input id="endNote" maxlength="150" placeholder="e.g. Next shift is tomorrow at 7pm">
+          </label>
+          <div class="buttons spaced">
+            <button id="concludeShift" type="button" class="primary">Conclude shift</button>
+            <button id="concludeTraining" type="button" class="primary">Conclude training</button>
+          </div>
+        </section>
+        <section class="card wide" data-perm="host">
+          <h3>Book shift and training slots</h3>
+          <p class="muted small">Add one or more times. Staff claim the host, co-host and helper spots below or with /claim in Discord. The bot announces each one in the game and on Discord by itself, so keep the bot running.</p>
+          <div class="two-col">
+            <label class="field">What
+              <select id="bookType"></select>
+            </label>
+            <label class="field">Announce it
+              <select id="bookNotice"></select>
+            </label>
+          </div>
+          <div class="field">Times (your time)
+            <div id="bookTimes" class="times">
+              <div class="time-row"><input id="bookAt" class="book-time" type="datetime-local" aria-label="Start time 1"></div>
+            </div>
+            <div class="buttons"><button id="bookAddTime" type="button" class="small-btn">+ Add another time</button></div>
+          </div>
+          <label class="switch-row spaced"><input id="bookOpen" type="checkbox" checked> Leave the host spot open for staff to claim</label>
+          <div class="two-col">
+            <label class="field" id="bookHostField">Host (Roblox username)
+              <input id="bookHost" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="Leave empty for you" disabled>
+            </label>
+            <label class="field">Helper spots
+              <select id="bookHelpers"></select>
+            </label>
+          </div>
+          <label class="field">Note (optional)
+            <input id="bookNote" maxlength="150" placeholder="e.g. New staff welcome">
+          </label>
+          <label class="field">Repeat
+            <select id="bookRepeat">
+              <option value="">Just once</option>
+              <option value="daily">Every day at this time</option>
+              <option value="weekly">Every week on this day and time</option>
+            </select>
+          </label>
+          <p id="bookPreview" class="preview"></p>
+          <div class="buttons spaced"><button id="bookGo" type="button" class="primary">Book</button></div>
+        </section>
+        <section class="card wide">
+          <h3>Booked slots and who claimed them</h3>
+          <p id="claimHelp" class="muted small">Tap Claim to take a spot, or Give up to free it. In Discord: /sessions, /claim and /unclaim.</p>
+          <div class="buttons">
+            <select id="bookedFilter" aria-label="Which slots">
+              <option value="">Everything</option>
+              <option value="shift">Shifts</option>
+              <option value="training">Training</option>
+              <option value="needs">Needs a host</option>
+              <option value="mine">My claims</option>
+            </select>
+          </div>
+          <ul id="bookedList" class="list slots spaced"></ul>
+        </section>
+        <section class="card wide">
+          <h3>Repeating shifts and training</h3>
+          <p class="muted small">Slots for these are made 7 days ahead (14 for weekly ones), so staff can claim them early.</p>
+          <ul id="ruleList" class="list"></ul>
+        </section>
+        <section class="card">
+          <h3>Recent sessions</h3>
+          <ul id="sessRecent" class="list"></ul>
+        </section>
+        <section class="card">
+          <h3>Top hosts, last 30 days</h3>
+          <ul id="sessTop" class="list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ ADD-ONS ------------------------------ -->
+    <section class="page" data-page="addons" hidden>
+      <p class="muted small">Extra features for the bot. Switch them on and off here; each one has its own settings. Changes work straight away unless it says to restart the bot.</p>
+      <p id="addonsNote" class="warn-note" hidden></p>
+      <section id="serversCard" class="card spaced-bottom" hidden>
+        <h3>Discord servers</h3>
+        <p class="muted small">Switch on another server (for example Dungeons Cafe HR) to use the bot there too. Each server gets its own mod roles, channels and add-ons. Pick a server at the top of the menu to set it up.</p>
+        <ul id="serverList" class="list"></ul>
+        <p class="small"><a id="serverInvite" target="_blank" rel="noopener">Add the bot to another server</a>, then press Refresh.</p>
+      </section>
+      <section id="serverSettingsCard" class="card spaced-bottom" hidden>
+        <h3 id="serverSettingsTitle">Roles and channels</h3>
+        <p id="serverSettingsAbout" class="muted small"></p>
+        <div id="serverSettingsForm" class="stack"></div>
+        <div class="buttons spaced"><button type="button" id="serverSettingsSave" class="primary">Save roles and channels</button><button type="button" id="serverSettingsReset" hidden>Go back to settings.txt</button></div>
+        <p id="sharedNote" class="muted small"></p>
+      </section>
+      <div class="addon-tools">
+        <input id="addonSearch" placeholder="Find an add-on…" aria-label="Find an add-on" autocapitalize="none" spellcheck="false">
+        <div id="addonFilter" class="segmented" role="group" aria-label="Show">
+          <button type="button" data-show="all" class="active">All</button>
+          <button type="button" data-show="on">On</button>
+          <button type="button" data-show="off">Off</button>
+        </div>
+        <button type="button" id="addonsFoldAll" class="phone-only">Open all</button>
+        <span id="addonCount" class="muted small"></span>
+      </div>
+      <div id="addonList" class="grid addons"></div>
+    </section>
+
+    <!-- ------------------------------ STAFF ACTIVITY ------------------------------ -->
+    <section class="page" data-page="activity" hidden>
+      <section id="inactiveCard" class="card spaced-bottom" hidden>
+        <h3>Inactivity review</h3>
+        <p class="muted small">Staff below this week's quota who aren't on leave. Look at their profile before deciding.</p>
+        <ul id="inactiveList" class="list"></ul>
+      </section>
+      <div class="grid">
+        <section class="card wide">
+          <h3>This week (last 7 days)</h3>
+          <p id="actNote" class="muted small"></p>
+          <input id="actFilter" placeholder="Filter staff…" maxlength="40" aria-label="Filter staff">
+          <div class="table-wrap spaced"><table class="table"><thead><tr><th>Staff</th><th>Rank</th><th>Sessions</th><th>Hosted</th><th>Time in game</th><th>Quota</th></tr></thead><tbody id="actRows"></tbody></table></div>
+          <div class="buttons spaced"><button type="button" class="export-btn" data-export="attendance">Download as a spreadsheet</button><button type="button" class="export-btn" data-export="sessions">Download all shifts and training</button></div>
+        </section>
+        <section class="card wide">
+          <h3>Leave of absence</h3>
+          <p id="loaNote" class="muted small"></p>
+          <ul id="loaList" class="list"></ul>
+        </section>
+        <section class="card wide">
+          <h3>Who attended recent sessions</h3>
+          <ul id="attList" class="list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ APPLICATIONS & TICKETS ------------------------------ -->
+    <section class="page" data-page="apps" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Staff applications</h3>
+          <p id="appNote" class="muted small"></p>
+          <div class="buttons">
+            <select id="appFilter" aria-label="Which applications">
+              <option value="pending">Waiting for a decision</option>
+              <option value="">All</option>
+              <option value="accepted">Accepted</option>
+              <option value="denied">Denied</option>
+            </select>
+          </div>
+          <ul id="appList" class="list slots spaced"></ul>
+        </section>
+        <section class="card wide">
+          <h3>Tickets</h3>
+          <p id="ticketNote" class="muted small"></p>
+          <ul id="ticketList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ ANNOUNCEMENTS ------------------------------ -->
+    <section class="page" data-page="announce" hidden>
+      <section class="card spaced-bottom" id="schedCard">
+        <h3>Scheduled announcements</h3>
+        <p class="muted small">Write it now and pick when it goes out. It posts by itself at that time (while the bot is running).</p>
+        <form id="schedForm" class="stack">
+          <label class="field">Title (Discord only, optional)<input id="schedTitle" maxlength="200"></label>
+          <label class="field">Announcement<textarea id="schedText" rows="3" maxlength="1800" required></textarea></label>
+          <p id="schedCount" class="muted small"></p>
+          <div class="row-fields">
+            <label class="field">Day<input id="schedDay" type="date" required></label>
+            <label class="field">Time<input id="schedTime" type="time" required></label>
+          </div>
+          <fieldset class="checks">
+            <legend>Post it</legend>
+            <label><input type="checkbox" id="schedDiscord" checked> In Discord</label>
+            <label class="field small-field">Channel<select id="schedChannel"><option value="">Announcement channel</option></select></label>
+            <label><input type="checkbox" id="schedGame"> In game (up to 200 characters)</label>
+            <label><input type="checkbox" id="schedShout"> As the group shout (up to 255 characters)</label>
+          </fieldset>
+          <div class="buttons spaced"><button type="submit" class="primary">Schedule it</button></div>
+        </form>
+        <h4>Coming up and recent</h4>
+        <ul id="schedList" class="list"></ul>
+      </section>
+      <div class="grid">
+        <section class="card wide" data-perm="announce">
+          <h3>Announcements</h3>
+          <div class="buttons">
+            <select id="tplPick" aria-label="Saved messages"></select>
+            <button id="tplSave" type="button">Save this message</button>
+            <button id="tplDelete" type="button" class="warn" hidden>Delete saved message</button>
+          </div>
+          <label class="field">Message
+            <textarea id="annText" rows="4" maxlength="1800" placeholder="What do you want to say?"></textarea>
+          </label>
+          <p id="annCount" class="muted small">0 characters</p>
+          <label class="field">Heading (Discord only)
+            <input id="annTitle" maxlength="200" placeholder="Announcement">
+          </label>
+          <div class="two-col">
+            <div>
+              <label class="field">Game: send to
+                <select id="annGameTarget" class="game-picker"></select>
+              </label>
+              <div class="buttons spaced">
+                <button id="annGame" data-confirm="Show this to every player in these game servers?">Send to the game</button>
+                <button id="annShout" data-confirm="Post this as the group shout?">Post group shout</button>
+              </div>
+            </div>
+            <div>
+              <label class="field" id="annServerField" hidden>Discord server
+                <select id="annServer" aria-label="Discord server"></select>
+              </label>
+              <label class="field">Discord: post in
+                <select id="annChannel" aria-label="Discord channel"></select>
+              </label>
+              <div class="buttons spaced">
+                <button id="annDiscord" data-confirm="Post this in the Discord announcements channel?">Post in announcements channel</button>
+                <button id="annPost" data-confirm="Post this in the chosen Discord channel?">Post in chosen channel</button>
+              </div>
+            </div>
+          </div>
+          <p class="muted small">Game: max 200 characters. Group shout: max 255. Discord: max 1,800.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ MODERATION ------------------------------ -->
+    <section class="page" data-page="moderation" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Search the moderation history</h3>
+          <form id="histForm" class="row">
+            <input id="histQ" placeholder="Player, action or reason" maxlength="60">
+            <input id="histBy" placeholder="Done by (optional)" maxlength="60">
+            <button type="submit" class="primary">Search</button>
+          </form>
+          <p id="histNote" class="muted small"></p>
+          <ul id="histList" class="list"></ul>
+          <a id="exportCsv" class="button-link spaced" href="/api/export/history.csv">Download all history (CSV for Excel or Google Sheets)</a>
+        </section>
+        <section class="card">
+          <h3>Temporary group bans</h3>
+          <button id="tempLoad" type="button">Show</button>
+          <ul id="tempList" class="list spaced"></ul>
+        </section>
+        <section class="card">
+          <h3>Most strikes</h3>
+          <button id="strikeLoad" type="button">Show</button>
+          <ul id="strikeBoard" class="list spaced"></ul>
+        </section>
+        <section class="card wide" data-perm="strikes lists">
+          <h3>Watchlist</h3>
+          <p class="muted small">Players staff should keep an eye on. Only staff can see this list.</p>
+          <form id="watchForm" class="row" data-perm="strikes">
+            <input id="watchUser" placeholder="Roblox username" maxlength="40" autocapitalize="none" spellcheck="false">
+            <input id="watchReason" placeholder="Why (e.g. suspected alt)" maxlength="300">
+            <button type="submit" class="primary">Add</button>
+          </form>
+          <ul id="watchList" class="list spaced"></ul>
+        </section>
+        <section class="card wide">
+          <h3>Discord warnings</h3>
+          <button id="warnLoad" type="button">Show the latest 50</button>
+          <ul id="warnList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ DISCORD ------------------------------ -->
+    <section class="page" data-page="discord" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Discord server</h3>
+          <dl id="dInfo" class="facts"></dl>
+        </section>
+        <section class="card" data-perm="discordtools">
+          <h3>Channel tools</h3>
+          <label class="field">Channel
+            <select id="dChannel" aria-label="Channel"></select>
+          </label>
+          <p id="dChannelState" class="muted small"></p>
+          <div class="buttons spaced">
+            <button id="dLock" type="button" class="warn" data-confirm="Lock this channel so members can't send messages?">Lock</button>
+            <button id="dUnlock" type="button">Unlock</button>
+          </div>
+          <label class="field">Slowmode
+            <select id="dSlow">
+              <option value="0">Off</option>
+              <option value="5">5 seconds</option>
+              <option value="10">10 seconds</option>
+              <option value="30">30 seconds</option>
+              <option value="60">1 minute</option>
+              <option value="300">5 minutes</option>
+              <option value="900">15 minutes</option>
+              <option value="3600">1 hour</option>
+            </select>
+          </label>
+          <div class="buttons spaced"><button id="dSlowGo" type="button">Set slowmode</button></div>
+        </section>
+        <section class="card" data-perm="discordtools">
+          <h3>Linked accounts</h3>
+          <p class="muted small">Roblox accounts linked to Discord with /verify.</p>
+          <button id="linkLoad" type="button">Show</button>
+          <ul id="linkList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ IN-GAME MODERATORS ------------------------------ -->
+    <section class="page" data-page="mods" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>In-game moderators</h3>
+          <p class="muted small">These people can open the admin panel in your games by typing /admin.</p>
+          <form id="modAddForm" class="row" data-perm="moderators">
+            <input id="modAddInput" placeholder="Roblox username to add" maxlength="40">
+            <button type="submit" class="primary">Add moderator</button>
+          </form>
+          <ul id="mods" class="list spaced"></ul>
+          <p id="modGames" class="muted small"></p>
+          <button id="resync" type="button" data-perm="moderators">Copy list to all games again</button>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ CAFE POINTS ------------------------------ -->
+    <section class="page" data-page="points" hidden>
+      <div class="grid">
+        <section class="card">
+          <h3>Points leaderboard</h3>
+          <button id="pointsLoad" type="button">Show the top 25</button>
+          <p id="pointsNote" class="muted small"></p>
+          <ul id="pointsList" class="list"></ul>
+        </section>
+        <section class="card">
+          <h3>Rank Shop claims</h3>
+          <button id="claimsLoad" type="button">Show recent claims</button>
+          <ul id="claimsList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ LISTS & RECORDS ------------------------------ -->
+    <section class="page" data-page="records" hidden>
+      <div class="grid">
+        <section class="card wide" id="exportCard">
+          <h3>Download as a spreadsheet</h3>
+          <p class="muted small">Opens in Excel, Numbers or Google Sheets.</p>
+          <div class="row-fields">
+            <select id="exportType" aria-label="What to download">
+              <option value="history">History (every rank change, kick, ban, note…)</option>
+              <option value="strikes">Strikes</option>
+              <option value="sessions">Shifts and training (with who was in the game)</option>
+              <option value="attendance">This week's staff activity and quota</option>
+              <option value="watchlist">Watchlist</option>
+              <option value="promotions">Promotion requests</option>
+              <option value="training">Staff training records</option>
+            </select>
+            <button type="button" id="exportGo" class="primary">Download</button>
+          </div>
+        </section>
+        <section class="card wide" data-perm="lists">
+          <h3>Lists</h3>
+          <div class="buttons">
+            <select id="listType" aria-label="Which list">
+              <option value="joinrequests">Join requests</option>
+              <option value="groupbans">Group bans</option>
+              <option value="gamebans">Game bans</option>
+              <option value="rank">Members of a rank</option>
+              <option value="auditlog">Group audit log (Roblox)</option>
+              <option value="modstats">Moderator activity (30 days)</option>
+              <option value="tempbans">Temporary group bans</option>
+              <option value="strikes">Most strikes</option>
+              <option value="warnings">Discord warnings</option>
+              <option value="links">Linked accounts</option>
+            </select>
+            <select id="listRank" aria-label="Rank" hidden></select>
+            <button id="listLoad" type="button" class="primary">Show</button>
+          </div>
+          <p id="listNote" class="muted small"></p>
+          <ul id="listRows" class="list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ STAFF ACCOUNTS ------------------------------ -->
+    <section class="page" data-page="staff" hidden>
+      <div class="grid">
+        <section class="card wide" id="accountsCard" data-perm="accounts">
+          <h3>Staff accounts</h3>
+          <p class="muted small">Tap <strong>Edit access</strong> to choose exactly what each person can do, or switch their account off without deleting it.</p>
+          <ul id="accounts" class="list accounts"></ul>
+
+          <h4>Invite someone from Discord</h4>
+          <p class="muted small">Type their Discord username or user ID. The bot messages them a private link where they choose their own username and password.</p>
+          <form id="inviteForm" class="stack">
+            <label class="field">Discord username or user ID
+              <input id="inviteDiscord" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="e.g. jake_cafe or 123456789012345678" required>
+            </label>
+            <label class="field">Starting access
+              <select id="invitePreset">
+                <option value="moderator" selected>Moderator</option>
+                <option value="helper">Helper</option>
+                <option value="full">Full access</option>
+                <option value="none">Lookups only</option>
+              </select>
+            </label>
+            <div class="buttons spaced"><button type="submit" class="primary">Send invite on Discord</button></div>
+          </form>
+          <div id="inviteResult" class="invite-result" hidden>
+            <p id="inviteMsg"></p>
+            <div class="row">
+              <input id="inviteLink" readonly aria-label="Setup link">
+              <button id="inviteCopy" type="button">Copy link</button>
+            </div>
+          </div>
+          <p id="inviteBaseNote" class="muted small"></p>
+          <ul id="invites" class="list spaced"></ul>
+
+          <h4>Add an account yourself</h4>
+          <form id="addAccountForm" class="stack">
+            <label class="field">Username
+              <input id="newName" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="e.g. Jake" required>
+            </label>
+            <label class="field">Password (optional)
+              <input id="newPass" type="password" autocomplete="new-password" minlength="10" placeholder="Leave empty to make a temporary one">
+            </label>
+            <p class="muted small">Leave it empty and the dashboard makes a <strong>temporary password</strong> and writes a welcome email for you to send. They must choose their own password the first time they log in. The temporary one stops working after 7 days.</p>
+            <p class="muted small">They link their own Roblox account in My account, by putting a code in their Roblox profile (so nobody can pretend to be someone else).</p>
+            <label class="field">Starting access
+              <select id="newPreset">
+                <option value="moderator" selected>Moderator</option>
+                <option value="helper">Helper</option>
+                <option value="full">Full access</option>
+                <option value="none">Lookups only</option>
+              </select>
+            </label>
+            <label class="switch-row"><input type="checkbox" id="newRequire2fa"> Require two-step login (an authenticator app like Microsoft Authenticator or Google Authenticator)</label>
+            <p class="muted small">If ticked, they have to set it up the first time they log in, before they can use anything else.</p>
+            <p class="muted small">You can change every permission afterwards with Edit access.</p>
+            <div class="buttons spaced"><button type="submit" class="primary">Add account</button></div>
+          </form>
+        </section>
+        <section class="card wide" data-perm="accounts">
+          <h3>Dashboard activity</h3>
+          <p class="muted small">Logins, actions and account changes made on this dashboard.</p>
+          <div class="buttons">
+            <select id="activityWho" aria-label="Whose activity"><option value="">Everyone</option></select>
+            <button id="activityLoad" type="button">Show</button>
+          </div>
+          <ul id="activityList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ------------------------------ ADMIN LOG (owner only) ------------------------------ -->
+    <section class="page" data-page="adminlog" hidden>
+      <div class="grid spaced-bottom owner-tools">
+        <section class="card panic-card" id="panicCard">
+          <h3>🚨 Panic button</h3>
+          <p class="small">If a staff account is hacked: logs out every dashboard account except yours, stops anyone else logging in, and pauses ranks, bans, removals and moderation commands, until you turn it off. You can also use <code>/panic on</code> in Discord.</p>
+          <p id="panicState" class="small"></p>
+          <div class="buttons"><button type="button" id="panicOn" class="danger">Press the panic button</button><button type="button" id="panicOff" hidden>Turn it off</button></div>
+        </section>
+        <section class="card">
+          <h3>🟢 Online now</h3>
+          <ul id="onlineList" class="list small"></ul>
+        </section>
+        <section class="card">
+          <h3>🩺 "Bot is offline" alert</h3>
+          <p class="small">Free uptime checkers (e.g. UptimeRobot) can text or email you when the bot stops. Give it this private address to check every 5 minutes:</p>
+          <p><code id="healthUrl" class="wrap-anywhere"></code></p>
+          <p class="small muted" id="healthNote"></p>
+          <div class="buttons"><button type="button" id="healthCopy">Copy</button><button type="button" id="healthNew">Make a new address</button></div>
+        </section>
+        <section class="card">
+          <h3>💾 Restore a backup</h3>
+          <p class="small">Puts all the bot's saved data back to how it was on that day. Today's data is kept as a safety copy first. The bot restarts.</p>
+          <ul id="backupList" class="list small"></ul>
+          <p id="statusLine" class="small"></p>
+        </section>
+      </div>
+      <section class="card spaced-bottom">
+        <h3>Every account at a glance</h3>
+        <p class="muted small">Only you (the owner account) can see this page. Click a name to see just their log.</p>
+        <div class="table-wrap"><table class="table" id="alAccounts"><thead><tr><th>Account</th><th>Last active</th><th>Done in 7 days</th><th>Failed in 7 days</th><th>All kept</th></tr></thead><tbody></tbody></table></div>
+      </section>
+      <section class="card">
+        <h3>Everything that's been done</h3>
+        <form id="alForm" class="al-filters">
+          <label class="field">Account<select id="alWho"><option value="">Everyone</option></select></label>
+          <label class="field">Type<select id="alKind"><option value="">Everything</option></select></label>
+          <label class="field">What was done<select id="alWhat"><option value="">Anything</option></select></label>
+          <label class="field">From date<input type="date" id="alFrom"></label>
+          <label class="field">To date<input type="date" id="alTo"></label>
+          <label class="field">From time (UK)<input type="time" id="alTFrom"></label>
+          <label class="field">To time (UK)<input type="time" id="alTTo"></label>
+          <label class="field">Search<input id="alQ" placeholder="e.g. a username, ban, rank" maxlength="60" autocapitalize="none" spellcheck="false"></label>
+          <label class="switch-row"><input type="checkbox" id="alFailed"> Only things that failed</label>
+          <div class="buttons"><button type="submit" class="primary">Show</button><button type="button" id="alReset">Clear filters</button><button type="button" id="alCsv">Download as a spreadsheet</button></div>
+        </form>
+        <p id="alCount" class="muted small spaced"></p>
+        <ul id="alList" class="list al-list"></ul>
+        <div class="buttons spaced"><button type="button" id="alMore" hidden>Show more</button></div>
+        <p class="muted small" id="alKeep"></p>
+      </section>
+      <section class="card spaced" id="signinCard">
+        <h3>Sign-ins</h3>
+        <p class="muted small">Who signed in and out, when, and on what device. No IP addresses are kept. Kept for 90 days.</p>
+        <h4>Signed in now</h4>
+        <ul id="siNow" class="list"></ul>
+        <h4>History</h4>
+        <form id="siForm" class="al-filters">
+          <label class="field">Account<select id="siWho"><option value="">Everyone</option></select></label>
+          <label class="field">What<select id="siKind"><option value="">Everything</option></select></label>
+          <label class="field">From date<input type="date" id="siFrom"></label>
+          <label class="field">To date<input type="date" id="siTo"></label>
+          <div class="buttons"><button type="submit" class="primary">Show</button></div>
+        </form>
+        <div class="table-wrap"><table class="table" id="siTable"><thead><tr><th>When (UK)</th><th>Account</th><th>What</th><th>Device</th><th>Details</th></tr></thead><tbody></tbody></table></div>
+      </section>
+    </section>
+
+    <!-- ------------------------------ MY ACCOUNT ------------------------------ -->
+    <section class="page" data-page="profile" hidden>
+      <form id="profileForm" class="card spaced-bottom row-fields">
+        <input id="profileQ" placeholder="Roblox username of a staff member" autocapitalize="none" spellcheck="false" maxlength="40" aria-label="Roblox username">
+        <button type="submit" class="primary">Show profile</button>
+      </form>
+      <div id="profileBox" hidden>
+        <section class="card spaced-bottom profile-head">
+          <img id="profilePic" alt="" width="72" height="72" hidden>
+          <div><h3 id="profileName"></h3><p id="profileRank" class="muted"></p><p id="profileBadges" class="small"></p></div>
+        </section>
+        <div class="grid">
+          <section class="card"><h3>Shifts and training</h3><dl id="profileSessions" class="facts"></dl></section>
+          <section class="card"><h3>Rank history</h3><ul id="profileRanks" class="list"></ul></section>
+          <section class="card"><h3>Training</h3><ul id="profileTraining" class="list"></ul></section>
+          <section class="card"><h3>Strikes</h3><ul id="profileStrikes" class="list"></ul></section>
+          <section class="card"><h3>Leave</h3><ul id="profileLeave" class="list"></ul></section>
+          <section class="card"><h3>Notes</h3><ul id="profileNotes" class="list"></ul></section>
+          <section class="card"><h3>Promotion requests</h3><ul id="profilePromos" class="list"></ul></section>
+          <section class="card" id="profileExtraCard" hidden><h3>Team life</h3><dl id="profileExtra" class="facts"></dl><ul id="profileKudos" class="list"></ul></section>
+        </div>
+        <div class="buttons spaced"><button type="button" id="profileOpenPlayer">Open in Players</button><button type="button" id="profileSuggest">Suggest a promotion</button></div>
+      </div>
+    </section>
+
+    <section class="page" data-page="promotions" hidden>
+      <section class="card spaced-bottom">
+        <h3>Suggest someone for promotion</h3>
+        <form id="promoForm" class="stack">
+          <label class="field">Their Roblox username<input id="promoUser" autocapitalize="none" spellcheck="false" maxlength="40" required></label>
+          <label class="field">Promote to<select id="promoTo"><option value="">The next rank up</option></select></label>
+          <label class="field">Why they deserve it<textarea id="promoReason" rows="3" maxlength="500" required></textarea></label>
+          <div class="buttons spaced"><button type="submit" class="primary">Send request</button></div>
+        </form>
+      </section>
+      <section class="card spaced-bottom">
+        <h3>Waiting for a decision</h3>
+        <ul id="promoPending" class="list"></ul>
+      </section>
+      <section class="card">
+        <h3>Recent decisions</h3>
+        <ul id="promoRecent" class="list"></ul>
+      </section>
+    </section>
+
+
+    <!-- ------------------------------ v36 PAGES ------------------------------ -->
+    <section class="page" data-page="team" hidden>
+      <p class="muted spaced-bottom">Everyone with a dashboard account. 🟢 means they've used it in the last 5 minutes.</p>
+      <div id="teamGrid" class="team-grid"></div>
+      <section class="card spaced" id="onlineCard" hidden>
+        <div class="card-head"><h3>When is the team online?</h3>
+          <label class="field inline">Who<select id="onlineWho"><option value="">Everyone</option></select></label></div>
+        <p class="muted small" id="onlineNote"></p>
+        <div class="table-wrap"><table class="heat" id="onlineHeat"></table></div>
+      </section>
+    </section>
+
+    <section class="page" data-page="todo" hidden>
+      <section class="card spaced-bottom">
+        <h3>Add something</h3>
+        <form id="todoForm" class="todo-form">
+          <input id="todoText" maxlength="200" placeholder="e.g. Fix the till bug" aria-label="What needs doing" required>
+          <input id="todoWho" maxlength="40" placeholder="Who (optional)" aria-label="Who is doing it" list="todoPeople">
+          <datalist id="todoPeople"></datalist>
+          <input id="todoDue" type="date" aria-label="Due date (optional)">
+          <button type="submit" class="primary">Add</button>
+        </form>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>To do</h3><label class="switch-row"><input type="checkbox" id="todoMine"><span>Only mine</span></label></div>
+        <ul id="todoList" class="list todo-list"></ul>
+        <h4>Done (last 30 days)</h4>
+        <ul id="todoDone" class="list todo-list"></ul>
+      </section>
+    </section>
+
+    <section class="page" data-page="calendar" hidden>
+      <section class="card">
+        <div class="card-head cal-head">
+          <button id="calPrev" type="button" aria-label="Previous month">‹</button>
+          <h3 id="calTitle"></h3>
+          <button id="calNext" type="button" aria-label="Next month">›</button>
+          <button id="calToday" type="button">Today</button>
+        </div>
+        <div class="cal-key small muted"><span class="k shift">Shifts</span><span class="k event">Events</span><span class="k leave">Leave</span><span class="k restart">Restarts</span><span class="k partner">Partners</span><span class="k todo">To-dos</span></div>
+        <div id="calGrid" class="cal-grid"></div>
+      </section>
+    </section>
+
+    <section class="page" data-page="trends" hidden>
+      <p class="muted spaced-bottom">The last 12 weeks. The arrow compares the last 4 weeks with the 4 before.</p>
+      <div id="trendCards" class="grid"></div>
+    </section>
+
+    <section class="page" data-page="help" hidden>
+      <section class="card spaced-bottom">
+        <input id="helpSearch" placeholder="Search the guide, e.g. tickets, Tailscale, restart" aria-label="Search the help guide">
+        <p id="helpNote" class="muted small"></p>
+      </section>
+      <div class="help-layout">
+        <nav id="helpToc" class="card help-toc" aria-label="Guide sections"></nav>
+        <article id="helpBody" class="card help-body"></article>
+      </div>
+    </section>
+
+    <section class="page" data-page="approvals" hidden>
+      <p id="approvalsOff" class="card muted" hidden>Two-person approval is switched off. Switch it on on the Add-ons page.</p>
+      <section class="card spaced-bottom">
+        <h3>Waiting for approval</h3>
+        <p class="muted small">Big actions wait here until someone else with the same permission approves them. They run out after 24 hours.</p>
+        <ul id="apWaiting" class="list"></ul>
+      </section>
+      <section class="card">
+        <h3>Recent</h3>
+        <ul id="apRecent" class="list"></ul>
+      </section>
+    </section>
+
+    <section class="page" data-page="bugs" hidden>
+      <p id="bugsOff" class="card muted" hidden>Bug reports are switched off. Switch them on on the Add-ons page.</p>
+      <section class="card spaced-bottom">
+        <h3>Open bugs</h3>
+        <ul id="bugsOpen" class="list"></ul>
+      </section>
+      <section class="card">
+        <h3>Fixed and closed</h3>
+        <ul id="bugsDone" class="list"></ul>
+      </section>
+    </section>
+
+    <section class="page" data-page="partners" hidden>
+      <p id="partnersOff" class="card muted" hidden>Partnerships are switched off. Switch them on on the Add-ons page so ads post and reminders are sent.</p>
+      <section class="card spaced-bottom">
+        <h3 id="ptFormTitle">Add a partner</h3>
+        <form id="ptForm" class="stack">
+          <input type="hidden" id="ptId">
+          <label class="field">Name<input id="ptName" maxlength="60" required></label>
+          <label class="field">Link (Discord invite or Roblox group)<input id="ptLink" maxlength="200" placeholder="https://discord.gg/..." autocapitalize="none" spellcheck="false"></label>
+          <label class="field">Their ad<textarea id="ptAd" rows="4" maxlength="1500"></textarea></label>
+          <label class="field">Post their ad every (days, 0 = never)<input id="ptEvery" type="number" min="0" max="90" value="7"></label>
+          <label class="field">Renewal date (optional)<input id="ptRenew" type="date"></label>
+          <label class="field">Their contact's Discord user ID (optional)<input id="ptContact" maxlength="25" inputmode="numeric"></label>
+          <div class="buttons spaced"><button type="submit" class="primary">Save partner</button><button type="button" id="ptCancel" hidden>Cancel editing</button></div>
+        </form>
+      </section>
+      <section class="card">
+        <h3>Partners</h3>
+        <ul id="ptList" class="list"></ul>
+      </section>
+    </section>
+
+    <section class="page" data-page="appeals" hidden>
+      <p id="appealsOff" class="card muted" hidden>Ban appeals are switched off. Switch on <strong>Ban appeals</strong> on the Add-ons page to let members appeal.</p>
+      <section class="card spaced-bottom">
+        <h3>Waiting for a decision</h3>
+        <ul id="appealsOpen" class="list"></ul>
+      </section>
+      <section class="card">
+        <h3>Recent decisions</h3>
+        <ul id="appealsRecent" class="list"></ul>
+      </section>
+    </section>
+
+    <section class="page" data-page="training" hidden>
+      <section class="card spaced-bottom" id="trainAddCard">
+        <h3>Record a passed training</h3>
+        <form id="trainForm" class="stack">
+          <label class="field">Their Roblox username<input id="trainUser" autocapitalize="none" spellcheck="false" maxlength="40" required></label>
+          <label class="field">Training<select id="trainType"></select></label>
+          <label class="field">Note (optional)<input id="trainNote" maxlength="200"></label>
+          <div class="buttons spaced"><button type="submit" class="primary">Save</button></div>
+        </form>
+      </section>
+      <section class="card spaced-bottom">
+        <h3>Who has passed what</h3>
+        <input id="trainFilter" placeholder="Filter by name or training" aria-label="Filter">
+        <ul id="trainList" class="list"></ul>
+      </section>
+      <section class="card" id="trainSetupCard" hidden>
+        <h3>Set up trainings</h3>
+        <label class="field">Your trainings (one per line)<textarea id="trainTypes" rows="4"></textarea></label>
+        <div class="buttons spaced"><button type="button" id="trainTypesSave">Save list</button></div>
+        <label class="field">Training needed to host (and to claim the Host spot)<select id="trainRequire"><option value="">None: anyone with a host role</option></select></label>
+        <div class="buttons spaced"><button type="button" id="trainRequireSave">Save</button></div>
+      </section>
+    </section>
+
+    <section class="page" data-page="hub" hidden>
+      <p id="hubNote" class="muted small spaced-bottom">The Staff hub shows the staff features you switch on in Add-ons (Staff care, Kudos, Suggestion box, Mentors, Shift tools, Polls and events, Rules and knowledge checks, Moderation helpers, Staff directory).</p>
+      <div class="grid">
+        <section class="card" data-hub="rota"><h3>Who's free for open spots</h3><p class="small muted">Staff who said they're usually free then (/staff availability), aren't on leave, and haven't worked much lately come first.</p><ul id="hubRota" class="list"></ul></section>
+        <section class="card" data-hub="kudos"><h3>💙 Kudos</h3><p class="small muted">This week</p><ol id="hubKudosBoard" class="list"></ol><p class="small muted">Latest</p><ul id="hubKudos" class="list"></ul></section>
+        <section class="card" data-hub="suggestions"><h3>💡 Suggestion box</h3><ul id="hubSuggestions" class="list"></ul></section>
+        <section class="card" data-hub="notices"><h3>📌 Notices: who has read them</h3><p class="small muted">Post one in Discord with /notice.</p><ul id="hubNotices" class="list"></ul></section>
+        <section class="card" data-hub="polls"><h3>📊 Polls and 📅 events</h3><ul id="hubPolls" class="list"></ul><ul id="hubEvents" class="list"></ul></section>
+        <section class="card" data-hub="handover"><h3>📝 Handover notes</h3>
+          <ul id="hubHandovers" class="list"></ul>
+          <form id="hubHandoverForm" class="stack edit-only">
+            <label class="field">Leave a note for the next host<textarea id="hubHandoverNote" rows="2" maxlength="800"></textarea></label>
+            <div class="buttons"><button type="submit">Save note</button></div>
+          </form>
+        </section>
+        <section class="card" data-hub="noshows"><h3>Missed shifts and ghost shifts</h3><p class="small muted">Missed: claimed a spot but weren't in the game. Ghost: hardly anyone in the game (no shift points given).</p><ul id="hubNoShows" class="list"></ul><ul id="hubGhosts" class="list"></ul></section>
+        <section class="card" data-hub="ratings"><h3>⭐ Ticket ratings (30 days)</h3><p id="hubRatingsLine"></p><ul id="hubRatings" class="list"></ul></section>
+        <section class="card" data-hub="exits"><h3>Feedback from staff who left</h3><ul id="hubExits" class="list"></ul></section>
+      </div>
+      <section class="card spaced" data-hub="staff"><h3>Staff directory and mentors</h3>
+        <p class="small muted" id="hubStaffNote"></p>
+        <input id="hubStaffFilter" placeholder="Filter by name, language or mentor" aria-label="Filter">
+        <div class="table-wrap"><table class="table" id="hubStaff"><thead><tr><th>Name</th><th>Rank</th><th>Languages</th><th>Usually free</th><th>Mentor</th><th>Staff since</th><th>30 days</th></tr></thead><tbody></tbody></table></div>
+        <div class="buttons spaced edit-only"><button type="button" id="hubRosterNow">Refresh the staff list now</button></div>
+      </section>
+      <div class="grid spaced edit-only">
+        <section class="card" data-hub="rules"><h3>📖 Rules (for /rule)</h3><label class="field">One rule per line<textarea id="hubRules" rows="8"></textarea></label><div class="buttons"><button type="button" id="hubRulesSave">Save rules</button></div></section>
+        <section class="card" data-hub="questions"><h3>🧠 Knowledge check questions</h3>
+          <p class="small muted">One per line: the question, then the right answer first, then wrong answers, split with |. Add "why: ..." at the end to explain. Example:<br><code>What do you say first? | Welcome to Dungeons Cafe! | What do you want? | Nothing | why: Always greet customers</code></p>
+          <label class="field">Questions<textarea id="hubQuestions" rows="6"></textarea></label>
+          <div class="buttons"><button type="button" id="hubQuestionsSave">Save questions</button><button type="button" id="hubAskNow">Ask one now</button></div>
+          <ul id="hubQuiz" class="list"></ul>
+        </section>
+        <section class="card" data-hub="replies"><h3>💬 Saved replies (for /reply)</h3>
+          <p class="small muted">Use {name} for the person and {staff} for whoever sends it.</p>
+          <div id="hubReplies" class="stack"></div>
+          <div class="buttons"><button type="button" id="hubReplyAdd">Add a reply</button><button type="button" id="hubRepliesSave" class="primary">Save replies</button></div>
+        </section>
+        <section class="card" data-hub="digest"><h3>☕ Daily digest</h3><p class="small muted">Set the time and who gets it in Add-ons > Moderation helpers.</p><div class="buttons"><button type="button" id="hubDigestNow">Send one now</button></div></section>
+      </div>
+    </section>
+
+    <section class="page" data-page="stats" hidden>
+      <p id="statsNote" class="muted small spaced-bottom"></p>
+      <div class="grid">
+        <section class="card wide" id="ordersCard" hidden><h3>☕ Orders per day (last 14 days)</h3>
+          <div id="ordersDays" class="chart"></div>
+          <h4>Most orders this week</h4><ul id="ordersTop" class="list"></ul>
+          <p class="small muted">From the CafeExtras game script. Paid and finished orders both count.</p>
+        </section>
+        <section class="card wide" id="salesCard" hidden><h3>💰 Sales (Robux)</h3>
+          <div class="sales-totals"><div><span id="salesToday"></span><small>Today</small></div><div><span id="salesWeek"></span><small>Last 7 days</small></div><div><span id="salesMonth"></span><small>Last 30 days</small></div></div>
+          <div id="salesDays" class="chart"></div>
+          <h4>Best sellers (30 days)</h4><ul id="salesTop" class="list"></ul>
+          <p class="small muted" id="salesNote"></p>
+        </section>
+        <section class="card wide"><h3>Average players by time of day (last 14 days)</h3><p id="statsBest" class="small"></p><div id="statsHours" class="chart"></div></section>
+        <section class="card wide"><h3>Busiest moment each day</h3><div id="statsDays" class="chart"></div></section>
+        <section class="card wide"><h3>Visits per day</h3><div id="statsVisits" class="chart"></div></section>
+        <section class="card wide"><h3>Shifts and training per week</h3><div id="statsShifts" class="chart"></div></section>
+        <section class="card wide"><h3>Promotions per week</h3><div id="statsPromos" class="chart"></div></section>
+      </div>
+    </section>
+
+    <section class="page" data-page="account" hidden>
+      <div class="grid">
+        <p id="need2faNote" class="warn-note wide" hidden>An admin has made two-step login required for your account. Turn it on below to use the rest of the dashboard.</p>
+        <section class="card" id="twoStepCard">
+          <h3>Two-step login</h3>
+          <p id="twoStepLine" class="small"></p>
+          <div id="twoStepSetup" class="stack" hidden>
+            <p class="small"><strong>1.</strong> On your phone, open an authenticator app (iPhone: the <strong>Passwords</strong> app, Google Authenticator or Microsoft Authenticator).</p>
+            <p class="small"><strong>2.</strong> Scan this code, or on this phone tap <a id="twoStepLink">Add to my authenticator</a>, or type the key:</p>
+            <img id="twoStepQr" alt="Two-step login QR code" width="220" height="220">
+            <div class="proof-code"><code id="twoStepKey"></code></div>
+            <p class="small"><strong>3.</strong> Type the 6-digit code the app shows:</p>
+            <div class="row-fields"><input id="twoStepCode" inputmode="numeric" maxlength="6" placeholder="123456" aria-label="6-digit code"><button type="button" id="twoStepConfirm" class="primary">Turn on</button></div>
+          </div>
+          <div id="twoStepCodes" class="stack" hidden>
+            <p class="small"><strong>Your backup codes.</strong> Each works once if you lose your phone. Save them now (screenshot or write them down): you won't see them again.</p>
+            <pre id="twoStepCodeList" class="backup-codes"></pre>
+            <div class="buttons"><button type="button" id="twoStepCopy">Copy codes</button><button type="button" id="twoStepDone" class="primary">I've saved them</button></div>
+          </div>
+          <div class="buttons spaced">
+            <button type="button" id="twoStepOn" class="primary" hidden>Turn on two-step login</button>
+            <button type="button" id="twoStepNew" hidden>New backup codes</button>
+            <button type="button" id="twoStepOff" class="warn" hidden>Turn off</button>
+          </div>
+        </section>
+        <section class="card" id="devicesCard">
+          <h3>Your devices</h3>
+          <p class="muted small">Where your account is logged in. You get a Discord DM (and a notification) when it logs in on a new device.</p>
+          <ul id="deviceList" class="list"></ul>
+          <div class="buttons spaced"><button type="button" id="signOutOthers" class="warn">Sign out all other devices</button></div>
+        </section>
+        <section class="card" id="pushCard">
+          <h3>Phone app and notifications</h3>
+          <p id="pushHow" class="small"></p>
+          <div id="pushTopics" class="stack"></div>
+          <div class="buttons spaced">
+            <button type="button" id="pushOn" class="primary">Turn on notifications on this device</button>
+            <button type="button" id="pushTest" hidden>Send a test</button>
+            <button type="button" id="pushOff" hidden>Turn off on this device</button>
+          </div>
+          <div id="quietBox" class="spaced">
+            <h4>Quiet hours</h4>
+            <p class="small">No notifications between these times (UK time). Leave both empty to turn quiet hours off.</p>
+            <div class="row-inline">
+              <label>From <input type="time" id="quietFrom"></label>
+              <label>To <input type="time" id="quietTo"></label>
+              <button type="button" id="quietSave">Save</button>
+            </div>
+          </div>
+          <div id="iconBox" class="spaced" hidden>
+            <h4>Home screen picture</h4>
+            <p class="small">The picture shown when you add the dashboard to your phone's home screen. It uses your Roblox group's icon unless you pick your own.</p>
+            <div class="row-inline icon-row">
+              <img id="iconNow" src="/apple-touch-icon.png" alt="Current home screen picture" width="72" height="72">
+              <div class="stack">
+                <p id="iconSource" class="small muted"></p>
+                <div class="buttons">
+                  <label class="button-like" for="iconFile">Choose a picture</label>
+                  <input type="file" id="iconFile" accept="image/png,image/jpeg" hidden>
+                  <button type="button" id="iconReset">Use the group icon</button>
+                </div>
+              </div>
+            </div>
+            <p class="small muted">Square pictures look best (at least 180 × 180). After changing it, press and hold the old bookmark on your home screen > <b>Remove Bookmark</b>, then in Safari tap <b>Share</b> > <b>Add to Home Screen</b> again. iPhones don't update the picture on their own.</p>
+          </div>
+        </section>
+        <section class="card">
+          <h3>Your account</h3>
+          <p id="accountLine" class="muted"></p>
+          <h4>Roblox account</h4>
+          <p id="myRobloxLine" class="small"></p>
+          <form id="myRobloxForm" class="stack">
+            <label class="field">Your Roblox username
+              <input id="myRoblox" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="Your own Roblox username">
+            </label>
+            <div class="buttons spaced">
+              <button type="submit" class="primary">Link my Roblox account</button>
+              <button type="button" id="myRobloxDiscord" hidden>Use my Discord /verify</button>
+            </div>
+          </form>
+          <div id="myRobloxProof" class="proof stack" hidden>
+            <p class="small"><strong>1.</strong> On roblox.com, log in as <strong id="proofName"></strong> and open your <strong>Profile</strong>.</p>
+            <p class="small"><strong>2.</strong> Click the pencil next to <strong>About</strong>, paste this code anywhere in it, and click <strong>Save</strong>:</p>
+            <div class="proof-code"><code id="proofCode"></code><button type="button" id="proofCopy">Copy</button></div>
+            <p class="small"><strong>3.</strong> Come back here and press <strong>Check</strong>. The code works for 15 minutes.</p>
+            <div class="buttons"><button type="button" id="proofCheck" class="primary">Check</button><button type="button" id="proofCancel">Cancel</button></div>
+          </div>
+          <div class="buttons spaced"><button type="button" id="myRobloxClear" class="warn" hidden>Remove my Roblox account</button></div>
+          <h4>Password</h4>
+          <form id="myPassForm" class="stack">
+            <label class="field">Current password
+              <input id="myCurrent" type="password" autocomplete="current-password" required>
+            </label>
+            <label class="field">New password (10+ characters)
+              <input id="myNew" type="password" autocomplete="new-password" minlength="10" required>
+            </label>
+            <div class="buttons spaced"><button type="submit">Change my password</button></div>
+          </form>
+          <p id="ownerNote" class="muted small" hidden>You're the owner. Your username and password are DASHBOARD_USERNAME and DASHBOARD_PASSWORD in settings.txt.</p>
+        </section>
+        <section class="card">
+          <h3>Devices and look</h3>
+          <p id="mySessions" class="muted"></p>
+          <div class="buttons spaced"><button id="logoutOthers" type="button">Log out my other devices</button></div>
+          <div class="buttons spaced"><button id="tourAgain" type="button">👋 Take the tour again</button></div>
+          <h4>Keyboard shortcuts</h4>
+          <ul class="plain">
+            <li><kbd>/</kbd> find a player</li>
+            <li><kbd>Ctrl</kbd> + <kbd>K</kbd> quick jump to any page or player</li>
+            <li><kbd>Esc</kbd> close the menu</li>
+          </ul>
+        </section>
+        <section class="card wide" id="lookCard">
+          <h3>My look</h3>
+          <p class="muted small">Only changes the dashboard for you, on every device you log in on. Nobody else's changes.</p>
+          <div class="look-grid">
+            <label class="field">Theme<select id="lookTheme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match my phone or computer</option></select></label>
+            <label class="field">Accent colour<span class="row"><input id="lookAccent" type="color" value="#3d8bd9" aria-label="Accent colour"><button id="lookAccentReset" type="button">Normal</button></span></label>
+            <label class="field">Text size<select id="lookSize"><option value="s">Small</option><option value="m">Normal</option><option value="l">Large</option></select></label>
+            <label class="field">Lock the dashboard when I haven't used it for<select id="lookLock"><option value="0">Never (only the team setting)</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label>
+          </div>
+          <label class="switch-row"><input type="checkbox" id="lookCompact"><span>Compact (less space, more on screen)</span></label>
+          <h4>Profile picture</h4>
+          <div class="pic-row">
+            <span id="picPreview" class="avatar big" aria-hidden="true"></span>
+            <div class="stack">
+              <div class="segmented" role="radiogroup" aria-label="Profile picture">
+                <button type="button" data-pic="none">None</button>
+                <button type="button" data-pic="upload">My own picture</button>
+                <button type="button" data-pic="roblox">My Roblox picture</button>
+              </div>
+              <label class="button-like" id="picUploadLabel">Choose a picture…<input id="picFile" type="file" accept="image/png,image/jpeg,image/webp,image/heic" class="sr-only"></label>
+              <p id="picNote" class="muted small"></p>
+            </div>
+          </div>
+          <h4>Accessibility</h4>
+          <label class="switch-row"><input type="checkbox" id="lookContrast"><span>High contrast</span></label>
+          <label class="switch-row"><input type="checkbox" id="lookEasyFont"><span>Easy-to-read font</span></label>
+          <label class="switch-row"><input type="checkbox" id="lookMotion"><span>Less movement (no animations)</span></label>
+          <h4>Menu</h4>
+          <p class="muted small">⭐ pins a page to the top, 👁 hides it from your menu (you can still open it from Quick jump), ↑↓ moves it.</p>
+          <ul id="lookNav" class="look-list"></ul>
+          <h4>Home page cards</h4>
+          <ul id="lookHome" class="look-list"></ul>
+          <h4>Phone bottom bar</h4>
+          <div id="lookTabs" class="look-grid"></div>
+          <div class="buttons spaced"><button id="lookReset" type="button" class="warn">Reset my look</button></div>
+        </section>
+        <section class="card" id="notesCard">
+          <h3>🔒 My notes</h3>
+          <p class="muted small">Only you can see these. Saved by itself as you type.</p>
+          <textarea id="myNotes" rows="8" maxlength="20000" placeholder="Anything you want to remember…" aria-label="My private notes"></textarea>
+          <p id="notesSaved" class="muted small"></p>
+        </section>
+        <section class="card" id="myActCard">
+          <h3>My activity</h3>
+          <p class="muted small">Everything you've done on the dashboard (newest first).</p>
+          <ul id="myActivity" class="list my-activity"></ul>
+        </section>
+        <section class="card wide" id="repliesCard">
+          <h3>Saved reasons and replies</h3>
+          <p class="muted small">Shared by the whole team. Reasons show as suggestions when you type a reason; DM and appeal replies show in a list above the message box.</p>
+          <form id="replyForm" class="row" hidden>
+            <select id="replyKind" aria-label="What it's for"><option value="reason">Ban / kick / strike reason</option><option value="dm">DM message</option><option value="appeal">Appeal or bug reply</option></select>
+            <input id="replyText" maxlength="900" placeholder="e.g. Exploiting" aria-label="Saved text">
+            <button type="submit" class="primary">Save</button>
+          </form>
+          <ul id="replyList" class="list"></ul>
+        </section>
+        <section class="card wide" id="ownerExtras" data-perm="owner">
+          <h3>Owner tools</h3>
+          <h4>Team notice</h4>
+          <p class="muted small">Everyone sees this when they open the dashboard, until they press "Got it". Leave it empty to remove it.</p>
+          <textarea id="noticeText" rows="3" maxlength="600" placeholder="e.g. Christmas event this Saturday at 7pm, all hands on deck!"></textarea>
+          <div class="buttons spaced"><button id="noticeSave" type="button" class="primary">Post notice</button></div>
+          <p id="noticeSeen" class="muted small"></p>
+          <h4>Login page message</h4>
+          <p class="muted small">Shows on the login page, e.g. "Staff only. Ask Ethan for an account."</p>
+          <div class="row"><input id="loginMsgText" maxlength="200" aria-label="Login page message"><button id="loginMsgSave" type="button">Save</button></div>
+          <h4>Useful links on the home page</h4>
+          <p class="muted small">Up to 12. Everyone sees them on Overview. Addresses must start with https://</p>
+          <div id="linkRows" class="stack"></div>
+          <div class="buttons spaced"><button id="linkAdd" type="button">Add a link</button><button id="linkSave" type="button" class="primary">Save links</button></div>
+          <h4>The bot and the Mac Mini</h4>
+          <ul id="sysInfo" class="plain sys-info"></ul>
+          <h4>Help guide</h4>
+          <label class="switch-row"><input type="checkbox" id="helpShare"><span>Let staff read the help guide (the setup guide, START-HERE)</span></label>
+          <h4>Export everything</h4>
+          <p class="muted small">One zip of spreadsheets: history, strikes, warnings, links, cases, appeals, bugs, tickets, leave, partners, to-dos, sign-ins and the admin log. Never includes settings.txt, passwords, logins, the cookie or API keys.</p>
+          <div class="buttons"><a id="exportAll" class="button-like" href="/api/export/all.zip" download>Download everything</a></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- Phone: quick buttons at the bottom of the screen -->
+  <nav id="tabbar" class="tabbar" aria-label="Quick pages" hidden>
+    <button type="button" data-go="overview"><span aria-hidden="true">⌂</span>Home</button>
+    <button type="button" data-go="players"><span aria-hidden="true">☺</span>Players</button>
+    <button type="button" data-go="sessions"><span aria-hidden="true">⏱</span>Shifts</button>
+    <button type="button" data-go="moderation"><span aria-hidden="true">⚖</span>Moderate</button>
+    <button type="button" data-go="menu"><span aria-hidden="true">☰</span>More</button>
+  </nav>
+</div>
+</body>
+</html>

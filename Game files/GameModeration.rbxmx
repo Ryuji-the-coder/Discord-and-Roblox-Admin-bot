@@ -1,0 +1,771 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXGAMEMOD0000000000000000000001">
+		<Properties>
+			<string name="Name">GameModeration</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	GAME MODERATION  (server script)
+
+	Lets your Discord bot act inside the game:
+	  /gamekick      removes a player from the game
+	  /gamewarn      shows a warning on one player's screen
+	  /gameannounce  shows an announcement to everyone
+	  /gameshutdown  closes every server so players rejoin fresh ones
+	  /gamelock      staff-only mode: only staff can join until it's turned off
+
+	(/gameban and /gameunban do NOT need this script. Roblox handles those.)
+
+	It also tells the staff dashboard who is in each server (Games & servers,
+	and /ingame in Discord), by saving each server's player list every 30
+	seconds in the "LiveServers_v1" data store.
+
+	Put this script in ServerScriptService and keep its child script
+	"GameModerationClient" inside it. There is nothing you have to fill in.
+]]
+
+------------------------------------------------------------------------------
+-- SETTINGS: all optional. Change the wording if you like.
+------------------------------------------------------------------------------
+
+-- What a kicked player sees. The moderator's reason is added underneath.
+local KICK_MESSAGE = "You were kicked from the game by a moderator."
+
+-- What everyone sees when servers are restarted, if the dashboard or
+-- /gameshutdown doesn't send its own message.
+local SHUTDOWN_MESSAGE = "The game is restarting. Please rejoin in a moment."
+local SHUTDOWN_TITLE = "Server restarting"
+
+-- Seconds players get to read the message before the server closes, if the
+-- dashboard or /gameshutdown doesn't choose (they offer 5 to 60).
+local SHUTDOWN_COUNTDOWN = 10
+
+-- Headings on the pop-ups.
+local WARNING_TITLE = "Message from a moderator"
+local ANNOUNCEMENT_TITLE = "Announcement"
+
+-- Staff-only mode (/gamelock): what customers see if the moderator didn't type a message.
+local LOCKED_MESSAGE = "The cafe is closed to customers for a moment while staff get things ready. Please come back soon!"
+
+-- How many seconds an announcement stays on screen.
+local ANNOUNCEMENT_SECONDS = 12
+
+-- Shown instead of a warning if Roblox's text filter is unavailable.
+local FALLBACK_WARNING = "A moderator has sent you a warning. Please follow the game rules."
+
+-- Show who is in each server on the staff dashboard and in /ingame.
+-- Set to false to turn it off.
+local SHOW_PLAYERS_ON_DASHBOARD = true
+
+------------------------------------------------------------------------------
+-- You do not need to change anything below this line.
+------------------------------------------------------------------------------
+
+-- Must match the Discord bot. Do not change.
+local TOPIC = "DiscordModeration"
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local MessagingService = game:GetService("MessagingService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
+
+local IS_STUDIO = RunService:IsStudio()
+local MAX_AGE_SECONDS = 90 -- instructions older than this are ignored
+local MAX_TEXT_LENGTH = 300
+
+local clientTemplate = script:WaitForChild("GameModerationClient")
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = "GameModerationEvent"
+remote.Parent = ReplicatedStorage
+
+local shuttingDown = false
+local seen = {} -- [instruction id] = when it arrived, so repeats are ignored
+
+-- Text ------------------------------------------------------------------------
+
+local function limitLength(text, maxCharacters)
+	local length = utf8.len(text)
+	if length == nil then
+		return nil -- not valid text
+	end
+	if length <= maxCharacters then
+		return text
+	end
+	local cut = utf8.offset(text, maxCharacters + 1)
+	return string.sub(text, 1, cut - 1)
+end
+
+-- Text typed by a moderator must go through Roblox's text filter before a
+-- player sees it. Returns the filtered text, or nil if it cannot be shown.
+local function filterFor(text, player)
+	if type(text) ~= "string" then
+		return nil
+	end
+	text = limitLength(text, MAX_TEXT_LENGTH)
+	if text == nil or string.match(text, "^%s*$") then
+		return nil
+	end
+	local ok, result = pcall(function()
+		local filtered = TextService:FilterStringAsync(text, player.UserId)
+		return filtered:GetNonChatStringForUserAsync(player.UserId)
+	end)
+	if ok and type(result) == "string" and not string.match(result, "^%s*$") then
+		return result
+	end
+	return nil
+end
+
+-- Actions ---------------------------------------------------------------------
+
+local function isUserId(value)
+	return type(value) == "number" and value == math.floor(value) and value >= 1 and value <= 9007199254740992
+end
+
+
+local function kick(userId, text)
+	local player = Players:GetPlayerByUserId(userId)
+	if not player then
+		return
+	end
+	local message = KICK_MESSAGE
+	local reason = filterFor(text, player)
+	if reason then
+		message = message .. "\nReason: " .. reason
+	end
+	if player.Parent ~= nil then
+		player:Kick(message)
+	end
+end
+
+local function warnPlayer(userId, text)
+	local player = Players:GetPlayerByUserId(userId)
+	if not player then
+		return
+	end
+	local message = filterFor(text, player) or FALLBACK_WARNING
+	if player.Parent ~= nil then
+		remote:FireClient(player, "warn", WARNING_TITLE, message, 0)
+	end
+end
+
+-- Who an announcement is from (e.g. the host of a shift): their Roblox user ID,
+-- username and display name, from the bot. Shown with their avatar picture.
+local function hostFrom(data)
+	if not isUserId(data.hostUserId) then
+		return nil
+	end
+	local name = data.hostName
+	if type(name) ~= "string" or not string.match(name, "^[%w_]+$") or #name < 3 or #name > 20 then
+		return nil
+	end
+	local display = data.hostDisplayName
+	if type(display) ~= "string" or display == "" or #display > 40 then
+		display = name
+	end
+	return { userId = data.hostUserId, name = name, displayName = display }
+end
+
+-- title: an optional heading from the bot, e.g. "Shift starting" (written by the bot, not by players).
+local function announce(text, title, host)
+	local heading = ANNOUNCEMENT_TITLE
+	if type(title) == "string" then
+		local t = string.sub((string.gsub(title, "^%s*(.-)%s*$", "%1")), 1, 60)
+		if t ~= "" then
+			heading = t
+		end
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(function()
+			local message = filterFor(text, player)
+			if message and player.Parent ~= nil then
+				remote:FireClient(player, "announce", heading, message, ANNOUNCEMENT_SECONDS, host)
+			end
+		end)
+	end
+end
+
+-- Restart: show everyone the message with a countdown, then close the server.
+-- data.text is either one of the bot's ready-made messages (data.preset = true,
+-- written by you, shown as it is) or a moderator's own words (filtered for each player).
+local closingMessage = SHUTDOWN_MESSAGE
+
+local function trim(s)
+	return (string.gsub(s, "^%s*(.-)%s*$", "%1"))
+end
+
+local function shutdown(data)
+	if shuttingDown then
+		return
+	end
+	shuttingDown = true
+
+	local seconds = SHUTDOWN_COUNTDOWN
+	if type(data.seconds) == "number" and data.seconds == data.seconds then
+		seconds = math.clamp(math.floor(data.seconds), 0, 60)
+	end
+	local text = type(data.text) == "string" and trim(data.text) or ""
+	local isPreset = data.preset == true and text ~= ""
+	if isPreset then
+		closingMessage = string.sub(text, 1, 200)
+	end
+
+	local messages = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(function()
+			local message = closingMessage
+			if text ~= "" and not isPreset then
+				message = filterFor(text, player) or SHUTDOWN_MESSAGE
+			end
+			messages[player] = message
+			if player.Parent ~= nil then
+				remote:FireClient(player, "shutdown", SHUTDOWN_TITLE, message, seconds)
+			end
+		end)
+	end
+
+	task.delay(seconds, function()
+		for _, player in ipairs(Players:GetPlayers()) do
+			player:Kick(messages[player] or closingMessage)
+		end
+	end)
+end
+
+-- Staff-only mode -----------------------------------------------------------------
+-- Turned on and off by /gamelock (or the dashboard). Saved in the "DungeonsCafe_Events"
+-- data store too, so new servers know about it. Staff = this group rank number or higher.
+
+local EVENTS_STORE_NAME = "DungeonsCafe_Events" -- must match the Discord bot
+local lockState = { on = false }
+
+local function validLock(data)
+	if type(data) ~= "table" or data.on ~= true then
+		return { on = false }
+	end
+	if type(data.minRank) ~= "number" or data.minRank < 1 or data.minRank > 255 then
+		return { on = false }
+	end
+	if type(data.groupId) ~= "number" or data.groupId < 1 then
+		return { on = false }
+	end
+	local text = type(data.text) == "string" and trim(data.text) or ""
+	return { on = true, minRank = math.floor(data.minRank), groupId = math.floor(data.groupId), text = string.sub(text, 1, 150) }
+end
+
+local function isStaff(player, state)
+	if game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		return true
+	end
+	local ok, rank = pcall(function()
+		return player:GetRankInGroup(state.groupId)
+	end)
+	return ok and type(rank) == "number" and rank >= state.minRank
+end
+
+local function sendOut(player, state)
+	if player.Parent == nil then
+		return
+	end
+	local message = LOCKED_MESSAGE
+	if state.text and state.text ~= "" then
+		message = filterFor(state.text, player) or LOCKED_MESSAGE
+	end
+	if player.Parent ~= nil then
+		player:Kick(message)
+	end
+end
+
+local function applyLock(data, kickNow)
+	local state = validLock(data)
+	lockState = state
+	script:SetAttribute("StaffOnly", state.on)
+	if state.on and kickNow then
+		for _, player in ipairs(Players:GetPlayers()) do
+			task.spawn(function()
+				if not isStaff(player, state) then
+					sendOut(player, state)
+				end
+			end)
+		end
+	end
+end
+
+Players.PlayerAdded:Connect(function(player)
+	local state = lockState
+	if state.on and not isStaff(player, state) then
+		sendOut(player, state)
+	end
+end)
+
+-- Check the saved setting when the server starts, then every minute.
+local eventsStore = nil
+do
+	local ok, store = pcall(function()
+		return DataStoreService:GetDataStore(EVENTS_STORE_NAME)
+	end)
+	if ok then
+		eventsStore = store
+	end
+end
+local function readLock()
+	if not eventsStore then
+		return
+	end
+	local ok, data = pcall(function()
+		return eventsStore:GetAsync("lock")
+	end)
+	if ok then
+		applyLock(data, false)
+	end
+end
+task.spawn(function()
+	while true do
+		readLock()
+		task.wait(60)
+	end
+end)
+
+-- Instructions from the Discord bot ------------------------------------------------
+
+local function onMessage(message)
+	if type(message) ~= "table" or type(message.Data) ~= "string" then
+		return
+	end
+	if type(message.Sent) == "number" and os.time() - message.Sent > MAX_AGE_SECONDS then
+		return
+	end
+
+	local ok, data = pcall(function()
+		return HttpService:JSONDecode(message.Data)
+	end)
+	if not ok or type(data) ~= "table" or data.v ~= 1 or type(data.id) ~= "string" then
+		return
+	end
+
+	-- Ignore an instruction this server has already handled.
+	local now = os.clock()
+	for id, arrivedAt in pairs(seen) do
+		if now - arrivedAt > 300 then
+			seen[id] = nil
+		end
+	end
+	if seen[data.id] then
+		return
+	end
+	seen[data.id] = now
+
+	local action = data.action
+	if action == "kick" and isUserId(data.userId) then
+		kick(data.userId, data.text)
+	elseif action == "warn" and isUserId(data.userId) then
+		warnPlayer(data.userId, data.text)
+	elseif action == "announce" and type(data.text) == "string" then
+		announce(data.text, data.title, hostFrom(data))
+	elseif action == "shutdown" then
+		shutdown(data)
+	elseif action == "lock" then
+		applyLock(data, data.kickNow == true)
+	end
+end
+
+task.spawn(function()
+	local warned = false
+	while true do
+		local ok, problem = pcall(function()
+			MessagingService:SubscribeAsync(TOPIC, onMessage)
+		end)
+		if ok then
+			return
+		end
+		if not warned then
+			warned = true
+			warn("[GameModeration] Could not start listening for the Discord bot yet (" .. tostring(problem) .. "). Trying again every 30 seconds.")
+		end
+		task.wait(30)
+	end
+end)
+
+-- Who is in this server, for the dashboard -----------------------------------------
+-- Every 30 seconds (and a few seconds after someone joins or leaves) this server
+-- saves its player list under its own server ID. The list is removed when the
+-- server closes. Lists from servers that crashed are tidied up after an hour.
+
+local LIVE_STORE_NAME = "LiveServers_v1" -- must match the Discord bot
+local LIVE_EVERY = 30
+local serverStarted = os.time()
+local joinedAt = {} -- [UserId] = when they joined this server
+local liveStore = nil
+local closing = false
+
+if SHOW_PLAYERS_ON_DASHBOARD and not IS_STUDIO and game.JobId ~= "" then
+	local ok, store = pcall(function()
+		return DataStoreService:GetDataStore(LIVE_STORE_NAME)
+	end)
+	if ok then
+		liveStore = store
+	else
+		warn("[GameModeration] The dashboard player list is off: " .. tostring(store))
+	end
+end
+
+local function playerList()
+	local list = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		table.insert(list, {
+			id = player.UserId,
+			name = player.Name,
+			display = player.DisplayName,
+			joined = joinedAt[player.UserId] or serverStarted,
+		})
+	end
+	table.sort(list, function(a, b)
+		return a.joined < b.joined
+	end)
+	return list
+end
+
+local saving = false
+local function saveLive()
+	if not liveStore or closing or saving then
+		return
+	end
+	saving = true
+	local data = {
+		v = 1,
+		jobId = game.JobId,
+		placeId = game.PlaceId,
+		private = game.PrivateServerId ~= "",
+		started = serverStarted,
+		updated = os.time(),
+		max = Players.MaxPlayers,
+		players = playerList(),
+	}
+	local ok, problem = pcall(function()
+		liveStore:SetAsync(game.JobId, data)
+	end)
+	saving = false
+	if not ok then
+		warn("[GameModeration] Could not save the player list for the dashboard (" .. tostring(problem) .. "). Trying again soon.")
+	end
+end
+
+-- After someone joins or leaves: save a few seconds later (Roblox allows one save every 6 seconds).
+local saveQueued = false
+local function saveSoon()
+	if not liveStore or saveQueued then
+		return
+	end
+	saveQueued = true
+	task.delay(7, function()
+		saveQueued = false
+		saveLive()
+	end)
+end
+
+-- Lists from servers that stopped without closing properly (a crash): remove them after an hour.
+local function tidyOldLists()
+	if not liveStore then
+		return
+	end
+	local ok, pages = pcall(function()
+		return liveStore:ListKeysAsync(nil, 25)
+	end)
+	if not ok or not pages then
+		return
+	end
+	for _, key in ipairs(pages:GetCurrentPage()) do
+		local name = key.KeyName
+		if name ~= game.JobId then
+			local gotIt, value = pcall(function()
+				return liveStore:GetAsync(name)
+			end)
+			if gotIt and (type(value) ~= "table" or type(value.updated) ~= "number" or os.time() - value.updated > 3600) then
+				pcall(function()
+					liveStore:RemoveAsync(name)
+				end)
+			end
+		end
+	end
+end
+
+if liveStore then
+	for _, player in ipairs(Players:GetPlayers()) do
+		joinedAt[player.UserId] = os.time()
+	end
+	Players.PlayerAdded:Connect(function(player)
+		joinedAt[player.UserId] = os.time()
+		saveSoon()
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		joinedAt[player.UserId] = nil
+		saveSoon()
+	end)
+	task.spawn(function()
+		while not closing do
+			saveLive()
+			task.wait(LIVE_EVERY)
+		end
+	end)
+	task.delay(60 + math.random(0, 60), tidyOldLists)
+	game:BindToClose(function()
+		closing = true
+		pcall(function()
+			liveStore:RemoveAsync(game.JobId)
+		end)
+	end)
+end
+
+-- Giving each player the pop-ups ---------------------------------------------------
+
+local function giveGui(player)
+	if shuttingDown then
+		player:Kick(closingMessage)
+		return
+	end
+
+	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 30)
+	if not playerGui or playerGui:FindFirstChild("GameModerationGui") then
+		return
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "GameModerationGui"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 100
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local client = clientTemplate:Clone()
+	client.Parent = gui
+	gui.Parent = playerGui
+
+	-- In Studio only: show what the pop-ups look like, so you can see it is installed.
+	if IS_STUDIO then
+		task.delay(3, function()
+			if player.Parent ~= nil then
+				remote:FireClient(player, "announce", ANNOUNCEMENT_TITLE, "Studio test: GameModeration is installed. Announcements from Discord appear here.", ANNOUNCEMENT_SECONDS)
+			end
+		end)
+		task.delay(5, function()
+			if player.Parent ~= nil then
+				remote:FireClient(player, "warn", WARNING_TITLE, "Studio test: warnings from Discord appear like this. Click OK to close it.", 0)
+			end
+		end)
+	end
+end
+
+Players.PlayerAdded:Connect(giveGui)
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(giveGui, player)
+end
+]]></ProtectedString>
+		</Properties>
+		<Item class="LocalScript" referent="RBXGAMEMOD0000000000000000000002">
+			<Properties>
+				<string name="Name">GameModerationClient</string>
+				<bool name="Disabled">false</bool>
+				<ProtectedString name="Source"><![CDATA[--[[
+	GAME MODERATION  (the pop-ups each player sees)
+
+	Leave this script inside the GameModeration server script. The server
+	script hands a copy to every player when they join. Nothing to edit here.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local gui = script.Parent
+local remote = ReplicatedStorage:WaitForChild("GameModerationEvent")
+
+local COLOUR = {
+	panel = Color3.fromRGB(24, 26, 32),
+	edge = Color3.fromRGB(62, 66, 78),
+	text = Color3.fromRGB(240, 240, 245),
+	announce = Color3.fromRGB(93, 173, 226),
+	warn = Color3.fromRGB(245, 176, 65),
+	button = Color3.fromRGB(231, 76, 60),
+}
+
+local function make(className, properties, parent)
+	local object = Instance.new(className)
+	for key, value in pairs(properties) do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+-- A dark rounded box that grows to fit its text.
+local function card(name, anchor, position, maxWidth, edgeColour)
+	local frame = make("Frame", {
+		Name = name,
+		AnchorPoint = anchor,
+		Position = position,
+		Size = UDim2.new(0.9, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = COLOUR.panel,
+		BorderSizePixel = 0,
+		Visible = false,
+	}, gui)
+	make("UICorner", { CornerRadius = UDim.new(0, 10) }, frame)
+	make("UIStroke", { Color = edgeColour, Thickness = 2 }, frame)
+	make("UISizeConstraint", { MaxSize = Vector2.new(maxWidth, 2000) }, frame)
+	make("UIPadding", {
+		PaddingTop = UDim.new(0, 14),
+		PaddingBottom = UDim.new(0, 14),
+		PaddingLeft = UDim.new(0, 16),
+		PaddingRight = UDim.new(0, 16),
+	}, frame)
+	make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, frame)
+	return frame
+end
+
+local function textLine(name, order, size, font, colour, parent)
+	return make("TextLabel", {
+		Name = name,
+		LayoutOrder = order,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Font = font,
+		Text = "",
+		TextColor3 = colour,
+		TextSize = size,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, parent)
+end
+
+-- Announcement: a banner at the top-middle of the screen ---------------------------
+
+local banner = card("Announcement", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 12), 560, COLOUR.announce)
+local bannerTitle = textLine("Title", 1, 14, Enum.Font.GothamBold, COLOUR.announce, banner)
+local bannerText = textLine("Message", 3, 17, Enum.Font.GothamMedium, COLOUR.text, banner)
+
+-- Who it's from (e.g. the host of a shift): their avatar picture and name.
+local hostRow = make("Frame", {
+	Name = "Host",
+	LayoutOrder = 2,
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 48),
+	Visible = false,
+}, banner)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+	Padding = UDim.new(0, 10),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, hostRow)
+local hostAvatar = make("ImageLabel", {
+	Name = "Avatar",
+	LayoutOrder = 1,
+	Size = UDim2.new(0, 48, 0, 48),
+	BackgroundColor3 = COLOUR.edge,
+	BorderSizePixel = 0,
+	Image = "",
+}, hostRow)
+make("UICorner", { CornerRadius = UDim.new(1, 0) }, hostAvatar)
+local hostName = make("TextLabel", {
+	Name = "Name",
+	LayoutOrder = 2,
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, -58, 1, 0),
+	Font = Enum.Font.GothamBold,
+	Text = "",
+	TextColor3 = COLOUR.text,
+	TextSize = 16,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, hostRow)
+
+-- Warning: a box in the middle of the screen with an OK button -----------------------
+
+local warning = card("Warning", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), 420, COLOUR.warn)
+local warningTitle = textLine("Title", 1, 18, Enum.Font.GothamBold, COLOUR.warn, warning)
+local warningText = textLine("Message", 2, 16, Enum.Font.Gotham, COLOUR.text, warning)
+local okButton = make("TextButton", {
+	Name = "OkButton",
+	LayoutOrder = 3,
+	Size = UDim2.new(1, 0, 0, 40),
+	BackgroundColor3 = COLOUR.button,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	Text = "OK",
+	TextColor3 = COLOUR.text,
+	TextSize = 16,
+}, warning)
+make("UICorner", { CornerRadius = UDim.new(0, 8) }, okButton)
+
+okButton.Activated:Connect(function()
+	warning.Visible = false
+end)
+
+-- Restart: a box near the top-middle with the message and a countdown ----------------
+
+local closing = card("Shutdown", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 90), 460, COLOUR.warn)
+local closingTitle = textLine("Title", 1, 18, Enum.Font.GothamBold, COLOUR.warn, closing)
+local closingText = textLine("Message", 2, 16, Enum.Font.GothamMedium, COLOUR.text, closing)
+local closingCount = textLine("Countdown", 3, 28, Enum.Font.GothamBlack, COLOUR.text, closing)
+closingCount.TextXAlignment = Enum.TextXAlignment.Center
+
+-- Showing them -------------------------------------------------------------------------
+
+local bannerNumber = 0
+
+remote.OnClientEvent:Connect(function(kind, title, text, seconds, host)
+	if type(title) ~= "string" or type(text) ~= "string" then
+		return
+	end
+
+	if kind == "announce" then
+		bannerTitle.Text = title
+		bannerText.Text = text
+		if type(host) == "table" and type(host.userId) == "number" and type(host.name) == "string" then
+			hostAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. string.format("%d", host.userId) .. "&w=150&h=150"
+			local display = type(host.displayName) == "string" and host.displayName or host.name
+			hostName.Text = display == host.name and ("@" .. host.name) or (display .. " (@" .. host.name .. ")")
+			hostRow.Visible = true
+		else
+			hostRow.Visible = false
+		end
+		banner.Visible = true
+		bannerNumber = bannerNumber + 1
+		local thisBanner = bannerNumber
+		local stay = 12
+		if type(seconds) == "number" and seconds > 0 then
+			stay = seconds
+		end
+		task.delay(stay, function()
+			-- Only hide if a newer announcement has not replaced this one.
+			if thisBanner == bannerNumber then
+				banner.Visible = false
+			end
+		end)
+	elseif kind == "warn" then
+		warningTitle.Text = title
+		warningText.Text = text
+		warning.Visible = true
+	elseif kind == "shutdown" then
+		closingTitle.Text = title
+		closingText.Text = text
+		closing.Visible = true
+		local left = 10
+		if type(seconds) == "number" and seconds >= 0 then
+			left = math.floor(seconds)
+		end
+		task.spawn(function()
+			while left > 0 do
+				closingCount.Text = "Closing in " .. left .. (left == 1 and " second" or " seconds")
+				task.wait(1)
+				left = left - 1
+			end
+			closingCount.Text = "Closing now..."
+		end)
+	end
+end)
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>

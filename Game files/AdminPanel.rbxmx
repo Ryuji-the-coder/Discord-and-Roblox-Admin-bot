@@ -1,0 +1,1002 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXADMINPANEL0000000000000000000001">
+		<Properties>
+			<string name="Name">AdminPanel</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	ADMIN PANEL  (server script)
+
+	Gives in-game moderators an admin panel: kick, warn, ban, unban and
+	announcements. Who counts as a moderator:
+	  * everyone added with /addmoderator in Discord (or on the web dashboard)
+	  * the user IDs in OWNER_USER_IDS below
+	  * optionally, group members at MIN_GROUP_RANK or above
+
+	Put this script in ServerScriptService and keep its child script
+	"AdminPanelClient" inside it. Warnings and announcements also need the
+	GameModeration script in the game.
+]]
+
+------------------------------------------------------------------------------
+-- SETTINGS
+------------------------------------------------------------------------------
+
+-- Always moderators, whatever the list says. Check this is your Roblox user ID.
+local OWNER_USER_IDS = { 480235948 }
+
+-- Optional: also give the panel to group members at this rank or higher.
+-- 0 = switched off (only the moderator list and OWNER_USER_IDS).
+local GROUP_ID = 12281789
+local MIN_GROUP_RANK = 0
+
+-- Optional: a Discord webhook URL to log every panel action (like Mod Call).
+-- Leave as "" to switch off. Use a different channel's webhook if you like.
+local LOG_WEBHOOK_URL = ""
+
+-- Optional: only if logs arrive from Studio but not from the real game.
+local PROXY_ADDRESS = ""
+
+-- How moderators open the panel. With SHOW_ADMIN_BUTTON = false there is no
+-- button on the screen: moderators type the chat command (works on phones,
+-- tablets and computers) or press OPEN_KEY on a keyboard.
+local SHOW_ADMIN_BUTTON = false
+local CHAT_COMMAND = "/admin"
+local OPEN_KEY = "F2" -- a key name, e.g. "F2" or "RightBracket". "" = no key.
+
+-- What a kicked player sees. The moderator's reason is added underneath.
+local KICK_MESSAGE = "You were kicked from the game by a moderator."
+
+-- What a banned player sees if the moderator leaves the reason empty.
+local DEFAULT_BAN_MESSAGE = "You have been banned from this experience by a moderator."
+
+------------------------------------------------------------------------------
+-- You do not need to change anything below this line.
+------------------------------------------------------------------------------
+
+-- Must match the Discord bot. Do not change.
+local DATA_STORE_NAME = "DiscordModerators"
+local DATA_STORE_KEY = "list"
+local TOPIC = "DiscordModeration"
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local MessagingService = game:GetService("MessagingService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
+local TextChatService = game:GetService("TextChatService")
+
+local IS_STUDIO = RunService:IsStudio()
+local RELOAD_SECONDS = 300
+local ACTION_GAP_SECONDS = 2
+local BAN_LENGTHS = { [1] = 3600, [2] = 86400, [3] = 604800, [4] = 2592000, [5] = -1 } -- -1 = permanent
+local BAN_LABELS = { [1] = "1 hour", [2] = "1 day", [3] = "7 days", [4] = "30 days", [5] = "permanent" }
+
+local clientTemplate = script:WaitForChild("AdminPanelClient")
+
+-- The chat command, e.g. "/admin" ------------------------------------------------------
+
+local COMMAND_TEXT = string.lower(string.match(tostring(CHAT_COMMAND), "^%s*(.-)%s*$") or "")
+if not string.match(COMMAND_TEXT, "^/[%w_]+$") then
+	warn('[AdminPanel] CHAT_COMMAND should look like "/admin". Using "/admin".')
+	COMMAND_TEXT = "/admin"
+end
+
+-- New chat (TextChatService): a TextChatCommand. It hides the message from chat,
+-- and each moderator's own panel script listens for it.
+local usingNewChat = false
+pcall(function()
+	usingNewChat = TextChatService.ChatVersion == Enum.ChatVersion.TextChatService
+end)
+if usingNewChat then
+	task.spawn(function()
+		local ok, problem = pcall(function()
+			local command = Instance.new("TextChatCommand")
+			command.Name = "AdminPanelCommand"
+			command.PrimaryAlias = COMMAND_TEXT
+			command.Parent = TextChatService:FindFirstChild("TextChatCommands") or TextChatService:WaitForChild("TextChatCommands", 5) or TextChatService
+		end)
+		if not ok then
+			warn("[AdminPanel] Could not set up the " .. COMMAND_TEXT .. " chat command (" .. tostring(problem) .. ").")
+		end
+	end)
+end
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = "AdminPanelEvent"
+remote.Parent = ReplicatedStorage
+
+local listedIds = {} -- [userId] = true, from the Discord bot's list
+local rankAllowed = {} -- [userId] = true, from MIN_GROUP_RANK
+local lastAction = {} -- [userId] = os.clock() of their last action
+local owners = {}
+for _, id in ipairs(OWNER_USER_IDS) do
+	if type(id) == "number" then
+		owners[id] = true
+	end
+end
+
+-- Who is a moderator ---------------------------------------------------------------
+
+local function isStaffId(userId)
+	return owners[userId] == true or listedIds[userId] == true or rankAllowed[userId] == true
+end
+
+local function loadList()
+	local ok, value = pcall(function()
+		return DataStoreService:GetDataStore(DATA_STORE_NAME):GetAsync(DATA_STORE_KEY)
+	end)
+	if not ok then
+		warn("[AdminPanel] Could not read the moderator list (" .. tostring(value) .. "). Keeping the current list.")
+		return false
+	end
+	if type(value) == "string" then
+		local decoded, data = pcall(function()
+			return HttpService:JSONDecode(value)
+		end)
+		value = decoded and data or nil
+	end
+	local fresh = {}
+	if type(value) == "table" and type(value.moderators) == "table" then
+		for _, entry in ipairs(value.moderators) do
+			local id = type(entry) == "table" and entry.userId or entry
+			if type(id) == "number" and id == math.floor(id) and id > 0 then
+				fresh[id] = true
+			end
+		end
+	end
+	listedIds = fresh
+	return true
+end
+
+-- Giving and taking away the panel -----------------------------------------------
+
+local function hasPanel(player)
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	return playerGui ~= nil and playerGui:FindFirstChild("AdminPanelGui") ~= nil
+end
+
+local function givePanel(player)
+	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 30)
+	if not playerGui or playerGui:FindFirstChild("AdminPanelGui") then
+		return
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "AdminPanelGui"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 60
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui:SetAttribute("BanLabels", HttpService:JSONEncode(BAN_LABELS))
+	gui:SetAttribute("ShowButton", SHOW_ADMIN_BUTTON == true)
+	gui:SetAttribute("ChatCommand", COMMAND_TEXT)
+	gui:SetAttribute("OpenKey", type(OPEN_KEY) == "string" and OPEN_KEY or "")
+	local client = clientTemplate:Clone()
+	client.Parent = gui
+	gui.Parent = playerGui
+end
+
+local function takePanel(player)
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	local gui = playerGui and playerGui:FindFirstChild("AdminPanelGui")
+	if gui then
+		gui:Destroy()
+	end
+end
+
+local function refreshPlayer(player)
+	if player.Parent == nil then
+		return
+	end
+	if isStaffId(player.UserId) then
+		if not hasPanel(player) then
+			givePanel(player)
+		end
+	elseif hasPanel(player) then
+		takePanel(player)
+	end
+end
+
+local function refreshEveryone()
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(refreshPlayer, player)
+	end
+end
+
+-- Logging to Discord (optional) ----------------------------------------------------
+
+local webhookPath = string.match(string.gsub(LOG_WEBHOOK_URL, "%s+", ""), "^https://[%w%.%-]*discord%.com(/api/webhooks/%d+/[%w_%-]+)")
+	or string.match(string.gsub(LOG_WEBHOOK_URL, "%s+", ""), "^https://[%w%.%-]*discordapp%.com(/api/webhooks/%d+/[%w_%-]+)")
+if LOG_WEBHOOK_URL ~= "" and not webhookPath then
+	warn("[AdminPanel] LOG_WEBHOOK_URL is not a Discord webhook URL, so panel actions will not be logged to Discord.")
+end
+
+local function escapeMarkdown(text)
+	return (string.gsub(tostring(text), "[\\%*_~`|>%[%]%(%)]", "\\%0"))
+end
+
+local function logToDiscord(moderator, action, targetId, targetName, reason)
+	if not webhookPath then
+		return
+	end
+	local fields = {
+		{ name = "Target", value = targetId and ("[@" .. escapeMarkdown(targetName or "?") .. "](https://www.roblox.com/users/" .. tostring(targetId) .. "/profile)\nID " .. tostring(targetId)) or "Every server", inline = true },
+		{ name = "By", value = "@" .. escapeMarkdown(moderator.Name) .. " (in game)", inline = true },
+	}
+	if reason and reason ~= "" then
+		table.insert(fields, { name = "Reason", value = "```\n" .. string.gsub(string.sub(reason, 1, 300), "`", "'") .. "\n```", inline = false })
+	end
+	local body = HttpService:JSONEncode({
+		username = "Admin Panel",
+		allowed_mentions = { parse = {} },
+		embeds = { { title = "In-game panel: " .. action .. (IS_STUDIO and " (Studio test)" or ""), color = 15105570, fields = fields, timestamp = DateTime.now():ToIsoDate() } },
+	})
+	task.spawn(function()
+		local urls = { "https://discord.com" .. webhookPath }
+		local proxy = string.gsub(string.gsub(PROXY_ADDRESS, "%s+", ""), "/+$", "")
+		if proxy ~= "" then
+			table.insert(urls, proxy .. webhookPath)
+		end
+		for _, url in ipairs(urls) do
+			local ok, response = pcall(function()
+				return HttpService:RequestAsync({ Url = url, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = body })
+			end)
+			if ok and response.Success then
+				return
+			end
+		end
+		warn("[AdminPanel] Could not log an action to Discord. Check LOG_WEBHOOK_URL and that Allow HTTP Requests is on.")
+	end)
+end
+
+-- Helpers ------------------------------------------------------------------------------
+
+local function cleanText(value, maxCharacters)
+	if type(value) ~= "string" then
+		return ""
+	end
+	value = string.gsub(string.sub(value, 1, 2000), "%c", " ")
+	value = string.match(value, "^%s*(.-)%s*$") or ""
+	if utf8.len(value) == nil then
+		value = string.gsub(value, "[\128-\255]", "?")
+	end
+	if utf8.len(value) > maxCharacters then
+		value = string.sub(value, 1, utf8.offset(value, maxCharacters + 1) - 1)
+	end
+	return value
+end
+
+-- Text other players will see must pass Roblox's text filter.
+local function filterForEveryone(text, fromUserId)
+	if text == "" then
+		return nil
+	end
+	local ok, result = pcall(function()
+		return TextService:FilterStringAsync(text, fromUserId):GetNonChatStringForBroadcastAsync()
+	end)
+	if ok and type(result) == "string" and not string.match(result, "^%s*$") then
+		return result
+	end
+	return nil
+end
+
+local function isUserId(value)
+	return type(value) == "number" and value == math.floor(value) and value >= 1 and value <= 9007199254740992
+end
+
+-- Works out who the moderator picked: a player in this server, or a username they typed.
+local function resolveTarget(data)
+	if isUserId(data.userId) then
+		local player = Players:GetPlayerByUserId(data.userId)
+		if player then
+			return data.userId, player.Name, player
+		end
+		local ok, name = pcall(function()
+			return Players:GetNameFromUserIdAsync(data.userId)
+		end)
+		return data.userId, ok and name or tostring(data.userId), nil
+	end
+	local typed = cleanText(data.username, 40)
+	typed = string.gsub(typed, "^@", "")
+	if not string.match(typed, "^[%w_]+$") then
+		return nil
+	end
+	if string.match(typed, "^%d+$") then
+		return resolveTarget({ userId = tonumber(typed) })
+	end
+	local ok, userId = pcall(function()
+		return Players:GetUserIdFromNameAsync(typed)
+	end)
+	if not ok or not isUserId(userId) then
+		return nil
+	end
+	return userId, typed, Players:GetPlayerByUserId(userId)
+end
+
+local function publish(payload)
+	payload.v = 1
+	payload.id = HttpService:GenerateGUID(false)
+	return pcall(function()
+		MessagingService:PublishAsync(TOPIC, HttpService:JSONEncode(payload))
+	end)
+end
+
+local function hasGameModeration()
+	return ReplicatedStorage:FindFirstChild("GameModerationEvent") ~= nil
+end
+
+-- Actions --------------------------------------------------------------------------------
+
+local function reply(player, ok, message)
+	if player.Parent ~= nil then
+		remote:FireClient(player, "result", ok, message)
+	end
+end
+
+local handlers = {}
+
+function handlers.kick(moderator, data, targetId, targetName, targetPlayer)
+	local reason = cleanText(data.reason, 200)
+	if targetPlayer then
+		local shown = filterForEveryone(reason, moderator.UserId)
+		targetPlayer:Kick(KICK_MESSAGE .. (shown and ("\nReason: " .. shown) or ""))
+		logToDiscord(moderator, "kicked", targetId, targetName, reason)
+		return true, "@" .. targetName .. " was kicked."
+	end
+	if not hasGameModeration() then
+		return false, "@" .. targetName .. " is not in this server. Kicking from other servers needs the GameModeration script."
+	end
+	if not publish({ action = "kick", userId = targetId, text = reason }) then
+		return false, "Could not reach the other servers. Try again in a moment."
+	end
+	logToDiscord(moderator, "kicked (other server)", targetId, targetName, reason)
+	return true, "Kick sent. If @" .. targetName .. " is in another server, they are removed within seconds."
+end
+
+function handlers.warn(moderator, data, targetId, targetName)
+	local text = cleanText(data.reason, 200)
+	if text == "" then
+		return false, "Type the warning in the Reason box first."
+	end
+	if not hasGameModeration() then
+		return false, "Warnings need the GameModeration script in this game."
+	end
+	if not publish({ action = "warn", userId = targetId, text = text }) then
+		return false, "Could not send the warning. Try again in a moment."
+	end
+	logToDiscord(moderator, "warned", targetId, targetName, text)
+	return true, "Warning sent to @" .. targetName .. "."
+end
+
+function handlers.ban(moderator, data, targetId, targetName)
+	local length = BAN_LENGTHS[data.length]
+	if not length then
+		return false, "Pick a ban length."
+	end
+	local reason = cleanText(data.reason, 300)
+	local shown = filterForEveryone(cleanText(data.reason, 300), moderator.UserId) or DEFAULT_BAN_MESSAGE
+	local ok, problem = pcall(function()
+		Players:BanAsync({
+			UserIds = { targetId },
+			ApplyToUniverse = true,
+			Duration = length,
+			DisplayReason = string.sub(shown, 1, 400),
+			PrivateReason = string.sub((reason ~= "" and reason or "No reason given") .. " (by @" .. moderator.Name .. " via in-game panel)", 1, 1000),
+			ExcludeAltAccounts = false,
+		})
+	end)
+	if not ok then
+		warn("[AdminPanel] Ban failed: " .. tostring(problem))
+		return false, "Roblox refused the ban: " .. tostring(problem)
+	end
+	logToDiscord(moderator, "banned (" .. BAN_LABELS[data.length] .. ")", targetId, targetName, reason)
+	return true, "@" .. targetName .. " is banned (" .. BAN_LABELS[data.length] .. ")."
+end
+
+function handlers.unban(moderator, data, targetId, targetName)
+	local ok, problem = pcall(function()
+		Players:UnbanAsync({ UserIds = { targetId }, ApplyToUniverse = true })
+	end)
+	if not ok then
+		return false, "Roblox refused the unban: " .. tostring(problem)
+	end
+	logToDiscord(moderator, "unbanned", targetId, targetName, cleanText(data.reason, 300))
+	return true, "@" .. targetName .. " can join again."
+end
+
+local function announce(moderator, data)
+	local text = cleanText(data.text, 200)
+	if text == "" then
+		return false, "Type the announcement first."
+	end
+	if not hasGameModeration() then
+		return false, "Announcements need the GameModeration script in this game."
+	end
+	if not publish({ action = "announce", text = text }) then
+		return false, "Could not send the announcement. Try again in a moment."
+	end
+	logToDiscord(moderator, "announcement: " .. string.sub(text, 1, 100), nil, nil, nil)
+	return true, "Announcement sent to every server."
+end
+
+remote.OnServerEvent:Connect(function(player, action, data)
+	-- Never trust the player's device: check everything here.
+	if type(action) ~= "string" or type(data) ~= "table" then
+		return
+	end
+	if not isStaffId(player.UserId) then
+		return
+	end
+	local now = os.clock()
+	if lastAction[player.UserId] and now - lastAction[player.UserId] < ACTION_GAP_SECONDS then
+		reply(player, false, "Slow down: wait a moment between actions.")
+		return
+	end
+	lastAction[player.UserId] = now
+
+	if action == "announce" then
+		reply(player, announce(player, data))
+		return
+	end
+
+	local handler = handlers[action]
+	if not handler then
+		return
+	end
+	local targetId, targetName, targetPlayer = resolveTarget(data)
+	if not targetId then
+		reply(player, false, "Pick a player, or type a username that exists.")
+		return
+	end
+	if targetId == player.UserId and not IS_STUDIO then
+		reply(player, false, "You can't use that on yourself.")
+		return
+	end
+	if isStaffId(targetId) and action ~= "unban" then
+		reply(player, false, "@" .. targetName .. " is a moderator. Remove them as moderator first.")
+		return
+	end
+	reply(player, handler(player, data, targetId, targetName, targetPlayer))
+end)
+
+-- Start-up and keeping the list fresh ---------------------------------------------------
+
+local function checkRank(player)
+	if MIN_GROUP_RANK > 0 then
+		local ok, rank = pcall(function()
+			return player:GetRankInGroup(GROUP_ID)
+		end)
+		if ok and type(rank) == "number" and rank >= MIN_GROUP_RANK then
+			rankAllowed[player.UserId] = true
+		end
+	end
+end
+
+-- Old chat (legacy chat): read the message on the server instead.
+local function watchChat(player)
+	if usingNewChat then
+		return
+	end
+	player.Chatted:Connect(function(message)
+		if string.lower(string.match(tostring(message), "^%s*(.-)%s*$") or "") == COMMAND_TEXT and isStaffId(player.UserId) then
+			remote:FireClient(player, "toggle")
+		end
+	end)
+end
+for _, player in ipairs(Players:GetPlayers()) do
+	watchChat(player)
+end
+
+Players.PlayerAdded:Connect(function(player)
+	watchChat(player)
+	checkRank(player)
+	refreshPlayer(player)
+end)
+Players.PlayerRemoving:Connect(function(player)
+	rankAllowed[player.UserId] = nil
+	lastAction[player.UserId] = nil
+end)
+
+task.spawn(function()
+	loadList()
+	for _, player in ipairs(Players:GetPlayers()) do
+		checkRank(player)
+	end
+	refreshEveryone()
+end)
+
+-- The bot says "modlist" whenever /addmoderator or /removemoderator is used.
+task.spawn(function()
+	local ok, problem = pcall(function()
+		MessagingService:SubscribeAsync(TOPIC, function(message)
+			local decoded, data = pcall(function()
+				return HttpService:JSONDecode(message.Data)
+			end)
+			if decoded and type(data) == "table" and data.action == "modlist" then
+				if loadList() then
+					refreshEveryone()
+				end
+			end
+		end)
+	end)
+	if not ok then
+		warn("[AdminPanel] Could not listen for moderator changes (" .. tostring(problem) .. "). The list still refreshes every 5 minutes.")
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(RELOAD_SECONDS)
+		if loadList() then
+			refreshEveryone()
+		end
+	end
+end)
+]]></ProtectedString>
+		</Properties>
+		<Item class="LocalScript" referent="RBXADMINPANEL0000000000000000000002">
+			<Properties>
+				<string name="Name">AdminPanelClient</string>
+				<bool name="Disabled">false</bool>
+				<ProtectedString name="Source"><![CDATA[--[[
+	ADMIN PANEL  (the panel moderators see)
+
+	Leave this script inside the AdminPanel server script. Only moderators are
+	given a copy. Nothing to edit here.
+]]
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
+local UserInputService = game:GetService("UserInputService")
+
+local localPlayer = Players.LocalPlayer
+local gui = script.Parent
+local remote = ReplicatedStorage:WaitForChild("AdminPanelEvent")
+
+local labelsRaw = HttpService:JSONDecode(gui:GetAttribute("BanLabels") or "{}")
+local BAN_LABELS = {}
+for key, value in pairs(labelsRaw) do
+	BAN_LABELS[tonumber(key) or key] = value
+end
+local BAN_COUNT = 5
+
+local COLOUR = {
+	panel = Color3.fromRGB(24, 26, 32),
+	edge = Color3.fromRGB(62, 66, 78),
+	box = Color3.fromRGB(36, 39, 48),
+	row = Color3.fromRGB(48, 52, 64),
+	blue = Color3.fromRGB(61, 139, 217),
+	red = Color3.fromRGB(231, 76, 60),
+	amber = Color3.fromRGB(230, 162, 60),
+	green = Color3.fromRGB(63, 191, 116),
+	text = Color3.fromRGB(240, 240, 245),
+	muted = Color3.fromRGB(160, 165, 178),
+}
+
+local function make(className, properties, parent)
+	local object = Instance.new(className)
+	for key, value in pairs(properties) do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+local function round(parent, radius)
+	make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
+end
+
+local function label(text, order, parent)
+	return make("TextLabel", {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 16),
+		LayoutOrder = order,
+		Font = Enum.Font.GothamMedium,
+		Text = text,
+		TextColor3 = COLOUR.muted,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, parent)
+end
+
+local function textBox(name, placeholder, order, height, parent)
+	local box = make("TextBox", {
+		Name = name,
+		Size = UDim2.new(1, 0, 0, height),
+		LayoutOrder = order,
+		BackgroundColor3 = COLOUR.box,
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		Font = Enum.Font.Gotham,
+		PlaceholderText = placeholder,
+		PlaceholderColor3 = COLOUR.muted,
+		Text = "",
+		TextColor3 = COLOUR.text,
+		TextSize = 13,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, parent)
+	round(box, 6)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) }, box)
+	return box
+end
+
+local function button(name, text, colour, parent, order)
+	local b = make("TextButton", {
+		Name = name,
+		LayoutOrder = order or 0,
+		BackgroundColor3 = colour,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		Text = text,
+		TextColor3 = COLOUR.text,
+		TextSize = 13,
+	}, parent)
+	round(b, 6)
+	return b
+end
+
+-- Open button: only shown if SHOW_ADMIN_BUTTON = true in the AdminPanel script ------------
+-- Otherwise moderators open the panel with the chat command or OPEN_KEY.
+
+local SHOW_BUTTON = gui:GetAttribute("ShowButton") == true
+local CHAT_COMMAND = tostring(gui:GetAttribute("ChatCommand") or "/admin")
+local OPEN_KEY_NAME = tostring(gui:GetAttribute("OpenKey") or "")
+
+local openButton = button("OpenButton", "ADMIN", COLOUR.blue, gui)
+openButton.AnchorPoint = Vector2.new(0, 0.5)
+openButton.Position = UDim2.new(0, 10, 0.5, -122)
+openButton.Size = UDim2.new(0, 118, 0, 34)
+openButton.Visible = SHOW_BUTTON
+
+-- Panel ---------------------------------------------------------------------------------
+
+local PANEL_WIDTH, PANEL_HEIGHT = 320, 470
+local panel = make("Frame", {
+	Name = "Panel",
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 140, 0.5, 0),
+	Size = UDim2.new(0, PANEL_WIDTH, 0, PANEL_HEIGHT),
+	BackgroundColor3 = COLOUR.panel,
+	BorderSizePixel = 0,
+	Visible = false,
+}, gui)
+round(panel, 10)
+make("UIStroke", { Color = COLOUR.edge, Thickness = 1 }, panel)
+make("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, panel)
+make("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, panel)
+local scale = make("UIScale", { Scale = 1 }, panel)
+
+local function updateScale()
+	local h = gui.AbsoluteSize.Y
+	if h > 0 then
+		scale.Scale = math.clamp((h - 24) / PANEL_HEIGHT, 0.55, 1)
+	end
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
+updateScale()
+
+local header = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1 }, panel)
+make("TextLabel", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, -32, 1, 0),
+	Font = Enum.Font.GothamBold,
+	Text = "Admin panel",
+	TextColor3 = COLOUR.text,
+	TextSize = 18,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+local closeButton = button("CloseButton", "X", COLOUR.box, header)
+closeButton.AnchorPoint = Vector2.new(1, 0)
+closeButton.Position = UDim2.new(1, 0, 0, 0)
+closeButton.Size = UDim2.new(0, 26, 0, 26)
+
+label("Player in this server", 2, panel)
+local playerList = make("ScrollingFrame", {
+	Name = "PlayerList",
+	Size = UDim2.new(1, 0, 0, 92),
+	LayoutOrder = 3,
+	BackgroundColor3 = COLOUR.box,
+	BorderSizePixel = 0,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ScrollBarThickness = 5,
+}, panel)
+round(playerList, 6)
+make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 9) }, playerList)
+make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, playerList)
+
+local usernameBox = textBox("Username", "...or type a username (for players not here)", 4, 30, panel)
+local reasonBox = textBox("Reason", "Reason / warning text", 5, 30, panel)
+
+local actionRow = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 32), LayoutOrder = 6 }, panel)
+make("UIGridLayout", { CellSize = UDim2.new(0.25, -5, 1, 0), CellPadding = UDim2.new(0, 6, 0, 0), SortOrder = Enum.SortOrder.LayoutOrder }, actionRow)
+local kickButton = button("KickButton", "Kick", COLOUR.amber, actionRow, 1)
+local warnButton = button("WarnButton", "Warn", COLOUR.amber, actionRow, 2)
+local banButton = button("BanButton", "Ban", COLOUR.red, actionRow, 3)
+local unbanButton = button("UnbanButton", "Unban", COLOUR.row, actionRow, 4)
+
+local lengthButton = button("LengthButton", "", COLOUR.box, panel, 7)
+lengthButton.Size = UDim2.new(1, 0, 0, 28)
+lengthButton.Font = Enum.Font.GothamMedium
+
+label("Announcement (every server)", 8, panel)
+local announceBox = textBox("Announcement", "Type an announcement", 9, 30, panel)
+local announceButton = button("AnnounceButton", "Announce", COLOUR.blue, panel, 10)
+announceButton.Size = UDim2.new(1, 0, 0, 30)
+
+local statusLabel = make("TextLabel", {
+	Name = "Status",
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 34),
+	LayoutOrder = 11,
+	Font = Enum.Font.Gotham,
+	Text = "",
+	TextColor3 = COLOUR.muted,
+	TextSize = 12,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+}, panel)
+
+-- State -------------------------------------------------------------------------------------
+
+local selectedUserId = nil
+local banLength = 2
+local banArmedUntil = 0
+local busy = false
+
+local function setStatus(text, colour)
+	statusLabel.Text = text
+	statusLabel.TextColor3 = colour or COLOUR.muted
+end
+
+local function refreshLength()
+	lengthButton.Text = "Ban length: " .. tostring(BAN_LABELS[banLength] or "?") .. "  (click to change)"
+end
+refreshLength()
+
+local function rebuildList()
+	for _, child in ipairs(playerList:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+	local others = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= localPlayer then
+			table.insert(others, player)
+		end
+	end
+	table.sort(others, function(a, b)
+		return string.lower(a.DisplayName) < string.lower(b.DisplayName)
+	end)
+	local stillHere = false
+	for index, player in ipairs(others) do
+		if player.UserId == selectedUserId then
+			stillHere = true
+		end
+		local row = button("Player" .. tostring(player.UserId), player.DisplayName .. " (@" .. player.Name .. ")", player.UserId == selectedUserId and COLOUR.blue or COLOUR.row, playerList, index)
+		row.Size = UDim2.new(1, 0, 0, 26)
+		row.Font = Enum.Font.Gotham
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.TextTruncate = Enum.TextTruncate.AtEnd
+		make("UIPadding", { PaddingLeft = UDim.new(0, 8) }, row)
+		row.Activated:Connect(function()
+			selectedUserId = player.UserId
+			usernameBox.Text = ""
+			rebuildList()
+		end)
+	end
+	if not stillHere then
+		selectedUserId = nil
+	end
+	if #others == 0 then
+		make("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 26),
+			Font = Enum.Font.Gotham,
+			Text = "No other players here. Type a username below.",
+			TextColor3 = COLOUR.muted,
+			TextSize = 12,
+		}, playerList)
+	end
+end
+
+Players.PlayerAdded:Connect(function()
+	if panel.Visible then
+		rebuildList()
+	end
+end)
+Players.PlayerRemoving:Connect(function()
+	task.delay(0.3, function()
+		if panel.Visible then
+			rebuildList()
+		end
+	end)
+end)
+
+usernameBox:GetPropertyChangedSignal("Text"):Connect(function()
+	if usernameBox.Text ~= "" and selectedUserId then
+		selectedUserId = nil
+		rebuildList()
+	end
+end)
+
+-- Sending -------------------------------------------------------------------------------------
+
+local function target()
+	if selectedUserId then
+		return { userId = selectedUserId }
+	end
+	local typed = string.match(usernameBox.Text, "^%s*(.-)%s*$") or ""
+	if typed ~= "" then
+		return { username = typed }
+	end
+	return nil
+end
+
+local function send(action, data)
+	if busy then
+		return
+	end
+	busy = true
+	setStatus("Working...", COLOUR.muted)
+	remote:FireServer(action, data)
+	task.delay(15, function()
+		if busy then
+			busy = false
+			setStatus("No answer from the server. Try again.", COLOUR.amber)
+		end
+	end)
+end
+
+local function playerAction(action)
+	local data = target()
+	if not data then
+		setStatus("Pick a player or type a username first.", COLOUR.amber)
+		return
+	end
+	data.reason = reasonBox.Text
+	data.length = banLength
+	send(action, data)
+end
+
+kickButton.Activated:Connect(function()
+	playerAction("kick")
+end)
+warnButton.Activated:Connect(function()
+	playerAction("warn")
+end)
+unbanButton.Activated:Connect(function()
+	playerAction("unban")
+end)
+
+-- Ban needs two clicks, so it can't happen by accident.
+banButton.Activated:Connect(function()
+	if not target() then
+		setStatus("Pick a player or type a username first.", COLOUR.amber)
+		return
+	end
+	if os.clock() > banArmedUntil then
+		banArmedUntil = os.clock() + 4
+		banButton.Text = "Sure?"
+		setStatus("Click Ban again within 4 seconds to ban (" .. tostring(BAN_LABELS[banLength]) .. ").", COLOUR.amber)
+		task.delay(4, function()
+			if os.clock() > banArmedUntil then
+				banButton.Text = "Ban"
+			end
+		end)
+		return
+	end
+	banArmedUntil = 0
+	banButton.Text = "Ban"
+	playerAction("ban")
+end)
+
+lengthButton.Activated:Connect(function()
+	banLength = banLength % BAN_COUNT + 1
+	refreshLength()
+end)
+
+announceButton.Activated:Connect(function()
+	send("announce", { text = announceBox.Text })
+end)
+
+remote.OnClientEvent:Connect(function(kind, ok, message)
+	if kind ~= "result" then
+		return
+	end
+	busy = false
+	setStatus(tostring(message), ok and COLOUR.green or COLOUR.red)
+	if ok then
+		reasonBox.Text = ""
+		announceBox.Text = ""
+	end
+	rebuildList()
+end)
+
+-- Opening and closing -----------------------------------------------------------------------
+
+local function togglePanel()
+	panel.Visible = not panel.Visible
+	if panel.Visible then
+		rebuildList()
+	end
+end
+
+openButton.Activated:Connect(togglePanel)
+
+-- The server sends "toggle" when the chat command is typed in old (legacy) chat.
+remote.OnClientEvent:Connect(function(kind)
+	if kind == "toggle" then
+		togglePanel()
+	end
+end)
+
+-- New chat: the AdminPanelCommand the server made. Only react to our own message.
+task.spawn(function()
+	local command
+	for _ = 1, 30 do
+		command = TextChatService:FindFirstChild("AdminPanelCommand", true)
+		if command then
+			break
+		end
+		task.wait(1)
+	end
+	if command then
+		command.Triggered:Connect(function(textSource)
+			if textSource and textSource.UserId == localPlayer.UserId then
+				togglePanel()
+			end
+		end)
+	end
+end)
+
+-- Keyboard shortcut (computers).
+local openKey = nil
+if OPEN_KEY_NAME ~= "" then
+	pcall(function()
+		openKey = Enum.KeyCode[OPEN_KEY_NAME]
+	end)
+end
+if openKey then
+	UserInputService.InputBegan:Connect(function(input, typing)
+		if not typing and input.KeyCode == openKey then
+			togglePanel()
+		end
+	end)
+end
+
+-- A short reminder when a moderator joins, since there is no button.
+if not SHOW_BUTTON then
+	local hint = make("TextLabel", {
+		Name = "OpenHint",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 12),
+		Size = UDim2.new(0, 360, 0, 30),
+		BackgroundColor3 = COLOUR.panel,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		TextColor3 = Color3.fromRGB(235, 238, 245),
+		Text = "Admin panel: type " .. CHAT_COMMAND .. " in chat" .. (openKey and (" or press " .. OPEN_KEY_NAME) or ""),
+	}, gui)
+	round(hint, 8)
+	task.delay(10, function()
+		hint:Destroy()
+	end)
+end
+closeButton.Activated:Connect(function()
+	panel.Visible = false
+end)
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>

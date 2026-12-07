@@ -1,0 +1,108 @@
+'use strict';
+
+/**
+ * Built-in: daily backups of the data folder into the "backups" folder next to it,
+ * keeping the newest ones.
+ */
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DATA_DIR } = require('../listStore');
+
+const BACKUP_DIR = path.join(path.dirname(DATA_DIR), 'backups');
+
+const stamp = (now = Date.now()) => {
+  const d = new Date(now);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/** Copies every file in the data folder. Returns the folder it made, or null if today's is already there. */
+function backupNow({ dataDir = DATA_DIR, backupDir = BACKUP_DIR, keep = 14, now = Date.now(), force = false } = {}) {
+  if (!fs.existsSync(dataDir)) return null;
+  const name = force ? `${stamp(now)}-${new Date(now).toTimeString().slice(0, 8).replace(/:/g, '')}` : stamp(now);
+  const dest = path.join(backupDir, name);
+  if (!force && fs.existsSync(dest)) return null;
+  fs.mkdirSync(dest, { recursive: true });
+  for (const file of fs.readdirSync(dataDir)) {
+    const from = path.join(dataDir, file);
+    if (fs.statSync(from).isFile() && !file.endsWith('.tmp')) fs.copyFileSync(from, path.join(dest, file));
+  }
+  prune(backupDir, keep);
+  return dest;
+}
+
+/** Deletes the oldest backups so only `keep` are left. */
+function prune(backupDir, keep) {
+  if (!fs.existsSync(backupDir)) return;
+  const folders = fs.readdirSync(backupDir).filter((f) => /^\d{4}-\d{2}-\d{2}/.test(f) && fs.statSync(path.join(backupDir, f)).isDirectory()).sort();
+  for (const old of folders.slice(0, Math.max(0, folders.length - keep))) fs.rmSync(path.join(backupDir, old), { recursive: true, force: true });
+}
+
+/** iCloud Drive's folder on a Mac (exists only when iCloud Drive is switched on). */
+function iCloudDir(home = os.homedir()) {
+  return path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
+}
+
+/**
+ * Copies a finished backup folder to iCloud Drive and/or another folder, keeping
+ * the newest `keep` there too. Returns [{ where, ok, error }].
+ */
+function copyOffsite(made, { icloud = false, copyTo = '', keep = 14, home = os.homedir() } = {}) {
+  const results = [];
+  const targets = [];
+  if (icloud) {
+    const cloud = iCloudDir(home);
+    if (!fs.existsSync(cloud)) results.push({ where: 'iCloud Drive', ok: false, error: "iCloud Drive isn't switched on for this Mac (System Settings > your name > iCloud > iCloud Drive)" });
+    else targets.push(['iCloud Drive', path.join(cloud, 'Dungeons Cafe bot backups')]);
+  }
+  if (copyTo) {
+    const dir = copyTo.replace(/^~(?=$|\/)/, home);
+    if (!path.isAbsolute(dir)) results.push({ where: copyTo, ok: false, error: 'use the full path of the folder, starting with /' });
+    else if (!fs.existsSync(path.dirname(dir)) && !fs.existsSync(dir)) results.push({ where: copyTo, ok: false, error: "that folder (or the drive it's on) isn't there right now" });
+    else targets.push([copyTo, dir]);
+  }
+  for (const [where, dir] of targets) {
+    try {
+      const dest = path.join(dir, path.basename(made));
+      fs.mkdirSync(dest, { recursive: true });
+      for (const file of fs.readdirSync(made)) fs.copyFileSync(path.join(made, file), path.join(dest, file));
+      prune(dir, keep);
+      results.push({ where, ok: true, dest });
+    } catch (err) {
+      results.push({ where, ok: false, error: err.message });
+    }
+  }
+  return results;
+}
+
+function listBackups(backupDir = BACKUP_DIR) {
+  if (!fs.existsSync(backupDir)) return [];
+  return fs.readdirSync(backupDir).filter((f) => /^\d{4}-\d{2}-\d{2}/.test(f)).sort().reverse();
+}
+
+/**
+ * Puts a backup back: first saves today's data as "before-restore-…", then copies the backup's
+ * files into the data folder. The bot must restart afterwards. Returns the name of the safety copy.
+ */
+function restoreBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR, now = Date.now() } = {}) {
+  if (!/^[\w.-]+$/.test(String(name))) throw new Error('Bad backup name.');
+  const from = path.join(backupDir, name);
+  if (!fs.existsSync(from) || !fs.statSync(from).isDirectory()) throw new Error('That backup no longer exists.');
+  const safety = `before-restore-${new Date(now).toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
+  const safeDir = path.join(backupDir, safety);
+  fs.mkdirSync(safeDir, { recursive: true });
+  if (fs.existsSync(dataDir)) for (const file of fs.readdirSync(dataDir)) {
+    const p = path.join(dataDir, file);
+    if (fs.statSync(p).isFile()) fs.copyFileSync(p, path.join(safeDir, file));
+  }
+  fs.mkdirSync(dataDir, { recursive: true });
+  for (const file of fs.readdirSync(from)) {
+    const p = path.join(from, file);
+    if (fs.statSync(p).isFile()) fs.copyFileSync(p, path.join(dataDir, file));
+  }
+  return safety;
+}
+
+module.exports = { backupNow, prune, listBackups, copyOffsite, iCloudDir, restoreBackup, BACKUP_DIR };

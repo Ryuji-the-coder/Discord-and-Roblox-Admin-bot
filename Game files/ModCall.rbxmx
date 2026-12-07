@@ -1,0 +1,1095 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXMODCALL0000000000000000000001">
+		<Properties>
+			<string name="Name">ModCall</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	MOD CALL  (server script)
+
+	Put this script in ServerScriptService. It must keep its child script
+	"ModCallClient" inside it. Do NOT move it to ReplicatedStorage, StarterGui
+	or Workspace: players could then read your webhook address.
+
+	What it does:
+	  * gives every player a "Mod Call" button on the middle-left of the screen
+	  * checks each report (real player, real reason, not spamming)
+	  * sends the report to your Discord channel through a webhook
+]]
+
+------------------------------------------------------------------------------
+-- SETTINGS: this is the only part you need to edit.
+------------------------------------------------------------------------------
+
+-- <<< FILL IN (required)
+-- Paste your Discord webhook URL between the quotes.
+local WEBHOOK_URL = "PASTE_WEBHOOK_URL_HERE"
+
+-- Optional: Discord roles to ping on every mod call. Empty brackets = no ping.
+-- To ping your two mod roles, put their IDs inside the brackets like this
+-- (keep each ID in quotes):   { "1519080728648880268", "1519081347409383716" }
+local PING_ROLE_IDS = {}
+
+-- Optional: only needed if reports arrive from Studio but NOT from the real
+-- game (see the setup guide). Paste the address of a Discord webhook proxy.
+-- Example:   local PROXY_ADDRESS = "https://my-proxy.example.com"
+local PROXY_ADDRESS = ""
+
+-- How many seconds a player must wait between reports.
+local COOLDOWN_SECONDS = 60
+
+-- Longest "details" text a player can type.
+local MAX_DETAILS_LENGTH = 200
+
+-- The reasons players can pick from. Add, remove or reword lines freely.
+local REASONS = {
+	"Exploiting / hacking",
+	"Harassment or bullying",
+	"Trolling / disrupting",
+	"Inappropriate behaviour",
+	"Staff abusing powers",
+	"Other",
+}
+
+-- The text on the button players see.
+local BUTTON_TEXT = "MOD CALL"
+
+-- How high the button sits on the left edge, in pixels from halfway down.
+-- Negative numbers move it up, positive numbers move it down.
+local BUTTON_HEIGHT = -70
+
+-- Evidence added to each report, to help moderators:
+--   * who was standing near the reported player
+--   * the last few chat messages from the reporter, the reported player and
+--     the people near them (only from the last few minutes; nothing is saved)
+local ADD_NEARBY_PLAYERS = true
+local NEARBY_DISTANCE = 60 -- studs
+local ADD_RECENT_CHAT = true
+local CHAT_MINUTES = 3 -- how far back
+local CHAT_LINES = 10 -- at most
+
+------------------------------------------------------------------------------
+-- You do not need to change anything below this line.
+------------------------------------------------------------------------------
+
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local IS_STUDIO = RunService:IsStudio()
+local RECENTLY_LEFT_SECONDS = 600 -- players who left can still be reported for 10 minutes
+local SERVER_LIMIT_PER_MINUTE = 20 -- across all players in one server, to stay inside Discord's limits
+local EMBED_COLOUR = 15158332 -- red
+
+local clientTemplate = script:WaitForChild("ModCallClient")
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = "ModCallEvent"
+remote.Parent = ReplicatedStorage
+
+-- Work out where to send reports ------------------------------------------
+
+local cleanedUrl = string.gsub(WEBHOOK_URL, "%s+", "")
+local webhookPath = string.match(cleanedUrl, "^https://[%w%.%-]*discord%.com(/api/webhooks/%d+/[%w_%-]+)")
+	or string.match(cleanedUrl, "^https://[%w%.%-]*discordapp%.com(/api/webhooks/%d+/[%w_%-]+)")
+
+local directUrl = nil
+local proxyUrl = nil
+if webhookPath then
+	directUrl = "https://discord.com" .. webhookPath
+	local proxy = string.gsub(string.gsub(PROXY_ADDRESS, "%s+", ""), "/+$", "")
+	if proxy ~= "" then
+		proxyUrl = proxy .. webhookPath
+	end
+else
+	warn("[ModCall] WEBHOOK_URL is not set correctly. Open the ModCall script and paste your Discord webhook URL into the line marked FILL IN. It starts with https://discord.com/api/webhooks/")
+end
+
+local pingRoleIds = {}
+for _, id in ipairs(PING_ROLE_IDS) do
+	if type(id) == "string" and string.match(id, "^%d+$") then
+		table.insert(pingRoleIds, id)
+	else
+		warn("[ModCall] A role in PING_ROLE_IDS was ignored. Each role ID must be a number inside quotes, like \"123456789012345678\".")
+	end
+end
+
+-- The experience's name, for the bottom of each Discord message.
+local placeName = "Place " .. tostring(game.PlaceId)
+task.spawn(function()
+	local ok, info = pcall(function()
+		return MarketplaceService:GetProductInfo(game.PlaceId)
+	end)
+	if ok and type(info) == "table" and type(info.Name) == "string" then
+		placeName = info.Name
+	end
+end)
+
+-- Text helpers --------------------------------------------------------------
+
+-- Stops names from being read as Discord formatting (bold, links and so on).
+local function escapeMarkdown(text)
+	return (string.gsub(text, "[\\%*_~`|>%[%]%(%)]", "\\%0"))
+end
+
+local function limitLength(text, maxCharacters)
+	local length = utf8.len(text)
+	if length == nil then
+		-- Not valid text: keep only plain characters, then cut.
+		text = string.gsub(text, "[\128-\255]", "?")
+		return string.sub(text, 1, maxCharacters)
+	end
+	if length <= maxCharacters then
+		return text
+	end
+	local cut = utf8.offset(text, maxCharacters + 1)
+	return string.sub(text, 1, cut - 1)
+end
+
+-- Makes the typed details safe to show inside a Discord code block.
+local function cleanDetails(text)
+	text = string.sub(text, 1, 2000)
+	text = string.gsub(text, "%c", " ")
+	text = string.gsub(text, "`", "'")
+	text = string.gsub(text, "%s+", " ")
+	text = string.match(text, "^%s*(.-)%s*$") or ""
+	return limitLength(text, MAX_DETAILS_LENGTH)
+end
+
+local function describePlayer(userId, name, displayName)
+	local id = tostring(userId)
+	return "[" .. escapeMarkdown(displayName) .. " (@" .. escapeMarkdown(name) .. ")](https://www.roblox.com/users/" .. id .. "/profile)\nID " .. id
+end
+
+local function serverLine()
+	local count = tostring(#Players:GetPlayers()) .. "/" .. tostring(Players.MaxPlayers) .. " players"
+	if IS_STUDIO or game.JobId == "" then
+		return "Studio test | " .. count
+	end
+	if game.PrivateServerId ~= "" then
+		return "Private server | " .. count
+	end
+	return "[Join this server](https://www.roblox.com/games/start?placeId=" .. tostring(game.PlaceId) .. "&gameInstanceId=" .. game.JobId .. ") | " .. count
+end
+
+-- Evidence ------------------------------------------------------------------------
+
+local chatLog = {} -- { at, userId, name, text }, newest last, kept for CHAT_MINUTES
+
+local function rememberChat(player, text)
+	if not ADD_RECENT_CHAT or type(text) ~= "string" then
+		return
+	end
+	table.insert(chatLog, { at = os.clock(), userId = player.UserId, name = player.Name, text = text })
+	local cutoff = os.clock() - CHAT_MINUTES * 60
+	while #chatLog > 0 and (chatLog[1].at < cutoff or #chatLog > 200) do
+		table.remove(chatLog, 1)
+	end
+end
+
+local function rootOf(player)
+	local character = player and player.Character
+	return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+-- Players near the reported player (closest first), as { userId, name }.
+local function nearbyPlayers(targetUserId)
+	local target = Players:GetPlayerByUserId(targetUserId)
+	local root = rootOf(target)
+	if not root then
+		return {}
+	end
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.UserId ~= targetUserId then
+			local r = rootOf(p)
+			if r then
+				local distance = (r.Position - root.Position).Magnitude
+				if distance <= NEARBY_DISTANCE then
+					table.insert(list, { userId = p.UserId, name = p.Name, distance = distance })
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.distance < b.distance end)
+	return list
+end
+
+local function evidenceFields(reporter, target)
+	local fields = {}
+	local nearby = {}
+	if ADD_NEARBY_PLAYERS and not target.left then
+		nearby = nearbyPlayers(target.userId)
+		local names = {}
+		for i, p in ipairs(nearby) do
+			if i > 12 then
+				table.insert(names, "and " .. tostring(#nearby - 12) .. " more")
+				break
+			end
+			table.insert(names, escapeMarkdown(p.name))
+		end
+		table.insert(fields, { name = "Nearby players (within " .. tostring(NEARBY_DISTANCE) .. " studs)", value = #names > 0 and table.concat(names, ", ") or "Nobody nearby", inline = false })
+	end
+	if ADD_RECENT_CHAT then
+		local wanted = { [reporter.UserId] = true, [target.userId] = true }
+		for _, p in ipairs(nearby) do
+			wanted[p.userId] = true
+		end
+		local lines = {}
+		local cutoff = os.clock() - CHAT_MINUTES * 60
+		for i = #chatLog, 1, -1 do
+			local c = chatLog[i]
+			if c.at >= cutoff and wanted[c.userId] then
+				local ago = math.floor(os.clock() - c.at)
+				local text = cleanDetails(limitLength(c.text, 120))
+				table.insert(lines, 1, string.format("[%dm%02ds ago] %s: %s", math.floor(ago / 60), ago % 60, c.name, text))
+				if #lines >= CHAT_LINES then
+					break
+				end
+			end
+		end
+		local value = #lines > 0 and ("```\n" .. limitLength(table.concat(lines, "\n"), 950) .. "\n```") or "No chat in the last " .. tostring(CHAT_MINUTES) .. " minutes"
+		table.insert(fields, { name = "Recent chat", value = value, inline = false })
+	end
+	return fields
+end
+
+local function buildMessage(reporter, target, reason, details)
+	local reported = describePlayer(target.userId, target.name, target.displayName)
+	if target.left then
+		reported = reported .. "\n(has left the server)"
+	end
+
+	local detailsText = "None given"
+	if details ~= "" then
+		detailsText = "```\n" .. details .. "\n```"
+	end
+
+	local title = "Mod call"
+	if IS_STUDIO then
+		title = "Mod call (TEST from Studio)"
+	end
+
+	local payload = {
+		username = "Mod Call",
+		-- Only the roles you listed can be pinged. Nothing a player types can ping anyone.
+		allowed_mentions = { parse = {}, roles = pingRoleIds },
+		embeds = {
+			{
+				title = title,
+				color = EMBED_COLOUR,
+				fields = {
+					{ name = "Reported player", value = reported, inline = true },
+					{ name = "Reported by", value = describePlayer(reporter.UserId, reporter.Name, reporter.DisplayName), inline = true },
+					{ name = "Reason", value = reason, inline = false },
+					{ name = "Details", value = detailsText, inline = false },
+					{ name = "Server", value = serverLine(), inline = false },
+				},
+				footer = { text = placeName },
+				timestamp = DateTime.now():ToIsoDate(),
+			},
+		},
+	}
+
+	local ok, extra = pcall(evidenceFields, reporter, target)
+	if ok then
+		for _, f in ipairs(extra) do
+			table.insert(payload.embeds[1].fields, f)
+		end
+	end
+
+	if #pingRoleIds > 0 then
+		local pings = {}
+		for _, id in ipairs(pingRoleIds) do
+			table.insert(pings, "<@&" .. id .. ">")
+		end
+		payload.content = table.concat(pings, " ")
+	end
+
+	return HttpService:JSONEncode(payload)
+end
+
+-- Sending to Discord ----------------------------------------------------------
+
+local preferProxy = false
+
+local function post(url, body)
+	local ok, response = pcall(function()
+		return HttpService:RequestAsync({
+			Url = url,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = body,
+		})
+	end)
+	if not ok then
+		return false, 0, tostring(response)
+	end
+	return response.Success == true, response.StatusCode, tostring(response.Body)
+end
+
+-- Tries Discord directly, then the proxy if you set one. Remembers which worked.
+local function sendToDiscord(body)
+	local attempts = {}
+	if proxyUrl and preferProxy then
+		attempts = { { url = proxyUrl, isProxy = true }, { url = directUrl, isProxy = false } }
+	elseif proxyUrl then
+		attempts = { { url = directUrl, isProxy = false }, { url = proxyUrl, isProxy = true } }
+	else
+		attempts = { { url = directUrl, isProxy = false } }
+	end
+
+	local lastStatus = 0
+	local lastMessage = ""
+	for _, attempt in ipairs(attempts) do
+		local ok, status, message = post(attempt.url, body)
+		if ok then
+			preferProxy = attempt.isProxy
+			return true, status, ""
+		end
+		lastStatus = status
+		lastMessage = message
+		-- A wrong webhook, a bad message or a rate limit will not be fixed by the other route.
+		if status == 400 or status == 401 or status == 404 or status == 429 then
+			break
+		end
+	end
+	return false, lastStatus, lastMessage
+end
+
+local function explainFailure(status, message)
+	if string.find(message, "not enabled", 1, true) then
+		return "HTTP requests are switched off for this game. In Studio open Game Settings > Security and turn on Allow HTTP Requests."
+	end
+	if status == 403 then
+		if proxyUrl then
+			return "Discord (and the proxy) refused the request with error 403. Check PROXY_ADDRESS in the ModCall script."
+		end
+		return "Discord refused the request with error 403. Discord blocks some Roblox game servers. Set PROXY_ADDRESS in the ModCall script (see the setup guide)."
+	end
+	if status == 401 or status == 404 then
+		return "Discord says this webhook does not exist (error " .. tostring(status) .. "). Copy the webhook URL from Discord again and paste it into WEBHOOK_URL."
+	end
+	if status == 429 then
+		return "Discord is rate-limiting this webhook (error 429). Too many messages were sent in a short time."
+	end
+	if status == 400 then
+		return "Discord rejected the message (error 400): " .. message
+	end
+	return "The report could not be sent (status " .. tostring(status) .. "): " .. message
+end
+
+-- Report handling --------------------------------------------------------------
+
+local lastReportAt = {} -- [userId] = time of that player's last successful report
+local busy = {} -- [userId] = true while that player's report is being sent
+local recentlyLeft = {} -- [userId] = { name, displayName, leftAt }
+local sentTimes = {} -- times of recent reports from this whole server
+
+local function serverLimitReached(now)
+	local kept = {}
+	for _, sentAt in ipairs(sentTimes) do
+		if now - sentAt < 60 then
+			table.insert(kept, sentAt)
+		end
+	end
+	sentTimes = kept
+	return #sentTimes >= SERVER_LIMIT_PER_MINUTE
+end
+
+local function findTarget(targetUserId)
+	local player = Players:GetPlayerByUserId(targetUserId)
+	if player then
+		return { userId = player.UserId, name = player.Name, displayName = player.DisplayName, left = false }
+	end
+	local gone = recentlyLeft[targetUserId]
+	if gone and os.clock() - gone.leftAt <= RECENTLY_LEFT_SECONDS then
+		return { userId = targetUserId, name = gone.name, displayName = gone.displayName, left = true }
+	end
+	return nil
+end
+
+local function reply(player, ok, message, waitSeconds)
+	if player.Parent ~= nil then
+		remote:FireClient(player, ok, message, waitSeconds or 0)
+	end
+end
+
+remote.OnServerEvent:Connect(function(player, targetUserId, reasonIndex, details)
+	-- Never trust what a player's device sends: check everything.
+	if type(targetUserId) ~= "number" or type(reasonIndex) ~= "number" then
+		return
+	end
+	if details == nil then
+		details = ""
+	end
+	if type(details) ~= "string" then
+		return
+	end
+	-- The user ID must be a sensible whole number (this also rejects "not a number" values).
+	if targetUserId ~= math.floor(targetUserId) or targetUserId < 1 or targetUserId > 9007199254740992 then
+		return
+	end
+
+	local userId = player.UserId
+	if busy[userId] then
+		return
+	end
+
+	if not directUrl then
+		reply(player, false, "Mod Call is not set up yet. Please tell the game owner.")
+		return
+	end
+
+	local now = os.clock()
+	local last = lastReportAt[userId]
+	if last and now - last < COOLDOWN_SECONDS then
+		local left = math.ceil(COOLDOWN_SECONDS - (now - last))
+		reply(player, false, "Please wait " .. tostring(left) .. " seconds before sending another report.", left)
+		return
+	end
+
+	local reason = REASONS[reasonIndex]
+	if type(reason) ~= "string" then
+		reply(player, false, "Pick a reason first.")
+		return
+	end
+
+	if targetUserId == userId and not IS_STUDIO then
+		reply(player, false, "You can't report yourself.")
+		return
+	end
+
+	local target = findTarget(targetUserId)
+	if not target then
+		reply(player, false, "That player is no longer in this server.")
+		return
+	end
+
+	if serverLimitReached(now) then
+		reply(player, false, "Lots of reports are being sent right now. Please try again in a minute.")
+		return
+	end
+
+	busy[userId] = true
+	local built, body = pcall(buildMessage, player, target, reason, cleanDetails(details))
+	local ok, status, message = false, 0, tostring(body)
+	if built then
+		ok, status, message = sendToDiscord(body)
+	end
+	busy[userId] = nil
+
+	if ok then
+		lastReportAt[userId] = os.clock()
+		table.insert(sentTimes, os.clock())
+		reply(player, true, "Report sent. A moderator will look into it.", COOLDOWN_SECONDS)
+	else
+		warn("[ModCall] " .. explainFailure(status, message))
+		reply(player, false, "Couldn't reach the moderators just now. Please try again in a minute.")
+	end
+end)
+
+-- Giving each player the button ---------------------------------------------------
+
+local function giveGui(player)
+	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 30)
+	if not playerGui or playerGui:FindFirstChild("ModCallGui") then
+		return
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ModCallGui"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 50
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui:SetAttribute("Reasons", HttpService:JSONEncode(REASONS))
+	gui:SetAttribute("MaxDetails", MAX_DETAILS_LENGTH)
+	gui:SetAttribute("ButtonText", BUTTON_TEXT)
+	gui:SetAttribute("ButtonY", tonumber(BUTTON_HEIGHT) or 0)
+	gui:SetAttribute("AllowSelf", IS_STUDIO)
+
+	local client = clientTemplate:Clone()
+	client.Parent = gui
+	gui.Parent = playerGui
+end
+
+local function watchChat(player)
+	player.Chatted:Connect(function(text)
+		rememberChat(player, text)
+	end)
+end
+
+Players.PlayerAdded:Connect(function(player)
+	watchChat(player)
+	giveGui(player)
+end)
+for _, player in ipairs(Players:GetPlayers()) do
+	watchChat(player)
+	task.spawn(giveGui, player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	busy[player.UserId] = nil
+	recentlyLeft[player.UserId] = { name = player.Name, displayName = player.DisplayName, leftAt = os.clock() }
+	-- Forget players who left a long time ago.
+	for userId, gone in pairs(recentlyLeft) do
+		if os.clock() - gone.leftAt > RECENTLY_LEFT_SECONDS then
+			recentlyLeft[userId] = nil
+		end
+	end
+end)
+]]></ProtectedString>
+		</Properties>
+		<Item class="LocalScript" referent="RBXMODCALL0000000000000000000002">
+			<Properties>
+				<string name="Name">ModCallClient</string>
+				<bool name="Disabled">false</bool>
+				<ProtectedString name="Source"><![CDATA[--[[
+	MOD CALL  (the button and report window each player sees)
+
+	Leave this script inside the ModCall server script. The server script
+	hands a copy to every player when they join. There is nothing to edit
+	here: all the settings are at the top of the ModCall script.
+]]
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local localPlayer = Players.LocalPlayer
+local gui = script.Parent
+local remote = ReplicatedStorage:WaitForChild("ModCallEvent")
+
+-- Settings handed over by the server script.
+local REASONS = HttpService:JSONDecode(gui:GetAttribute("Reasons") or "[]")
+local MAX_DETAILS = gui:GetAttribute("MaxDetails") or 200
+local BUTTON_TEXT = gui:GetAttribute("ButtonText") or "MOD CALL"
+local ALLOW_SELF = gui:GetAttribute("AllowSelf") == true
+
+local RECENTLY_LEFT_SECONDS = 600
+local REPLY_TIMEOUT_SECONDS = 15
+
+-- Colours ---------------------------------------------------------------------
+
+local COLOUR = {
+	panel = Color3.fromRGB(24, 26, 32),
+	panelEdge = Color3.fromRGB(62, 66, 78),
+	box = Color3.fromRGB(36, 39, 48),
+	boxHover = Color3.fromRGB(48, 52, 64),
+	accent = Color3.fromRGB(231, 76, 60),
+	accentDim = Color3.fromRGB(120, 54, 48),
+	text = Color3.fromRGB(240, 240, 245),
+	muted = Color3.fromRGB(160, 165, 178),
+	good = Color3.fromRGB(88, 214, 141),
+	warn = Color3.fromRGB(245, 176, 65),
+	bad = Color3.fromRGB(236, 112, 99),
+}
+
+-- Sizes (in pixels, before scaling to fit small screens) ---------------------------
+
+local PANEL_WIDTH = 300
+local PADDING = 12
+local GAP = 8
+local HEADER_HEIGHT = 28
+local LABEL_HEIGHT = 16
+local LIST_HEIGHT = 96
+local ROW_HEIGHT = 28
+local REASON_HEIGHT = 26
+local REASON_GAP = 6
+local DETAILS_HEIGHT = 48
+local SEND_HEIGHT = 34
+local STATUS_HEIGHT = 28
+
+local reasonRows = math.max(1, math.ceil(#REASONS / 2))
+local REASONS_HEIGHT = reasonRows * REASON_HEIGHT + (reasonRows - 1) * REASON_GAP
+local PANEL_HEIGHT = PADDING * 2
+	+ HEADER_HEIGHT + LABEL_HEIGHT + LIST_HEIGHT + LABEL_HEIGHT + REASONS_HEIGHT
+	+ LABEL_HEIGHT + DETAILS_HEIGHT + SEND_HEIGHT + STATUS_HEIGHT
+	+ GAP * 8
+
+-- Small helpers ---------------------------------------------------------------
+
+local function make(className, properties, parent)
+	local object = Instance.new(className)
+	for key, value in pairs(properties) do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+local function round(parent, radius)
+	return make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
+end
+
+local function label(text, order, parent)
+	return make("TextLabel", {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, LABEL_HEIGHT),
+		LayoutOrder = order,
+		Font = Enum.Font.GothamMedium,
+		Text = text,
+		TextColor3 = COLOUR.muted,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, parent)
+end
+
+-- The button on the left of the screen (its height is BUTTON_HEIGHT in the ModCall script) ---
+
+local openButton = make("TextButton", {
+	Name = "OpenButton",
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 10, 0.5, tonumber(gui:GetAttribute("ButtonY")) or 0),
+	Size = UDim2.new(0, 118, 0, 40),
+	BackgroundColor3 = COLOUR.accent,
+	BorderSizePixel = 0,
+	AutoButtonColor = true,
+	Font = Enum.Font.GothamBold,
+	Text = BUTTON_TEXT,
+	TextColor3 = COLOUR.text,
+	TextSize = 15,
+}, gui)
+round(openButton, 8)
+
+-- The report window (opens in the same middle-left spot) ----------------------------
+
+local dock = make("Frame", {
+	Name = "Panel",
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 10, 0.5, 0),
+	Size = UDim2.new(0, PANEL_WIDTH, 0, PANEL_HEIGHT),
+	BackgroundColor3 = COLOUR.panel,
+	BorderSizePixel = 0,
+	Visible = false,
+}, gui)
+round(dock, 10)
+make("UIStroke", { Color = COLOUR.panelEdge, Thickness = 1 }, dock)
+make("UIPadding", {
+	PaddingTop = UDim.new(0, PADDING),
+	PaddingBottom = UDim.new(0, PADDING),
+	PaddingLeft = UDim.new(0, PADDING),
+	PaddingRight = UDim.new(0, PADDING),
+}, dock)
+make("UIListLayout", {
+	Padding = UDim.new(0, GAP),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, dock)
+local scale = make("UIScale", { Scale = 1 }, dock)
+
+-- Shrinks the window on small screens (phones) so it always fits.
+local function updateScale()
+	local screenHeight = gui.AbsoluteSize.Y
+	if screenHeight <= 0 then
+		return
+	end
+	scale.Scale = math.clamp((screenHeight - 24) / PANEL_HEIGHT, 0.55, 1)
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
+updateScale()
+
+-- Header: title and close button
+local header = make("Frame", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, HEADER_HEIGHT),
+	LayoutOrder = 1,
+}, dock)
+make("TextLabel", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, -HEADER_HEIGHT - 6, 1, 0),
+	Font = Enum.Font.GothamBold,
+	Text = "Mod Call",
+	TextColor3 = COLOUR.text,
+	TextSize = 18,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+local closeButton = make("TextButton", {
+	Name = "CloseButton",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, 0, 0, 0),
+	Size = UDim2.new(0, HEADER_HEIGHT, 0, HEADER_HEIGHT),
+	BackgroundColor3 = COLOUR.box,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	Text = "X",
+	TextColor3 = COLOUR.text,
+	TextSize = 14,
+}, header)
+round(closeButton, 6)
+
+-- Player list
+label("Who are you reporting?", 2, dock)
+local playerList = make("ScrollingFrame", {
+	Name = "PlayerList",
+	Size = UDim2.new(1, 0, 0, LIST_HEIGHT),
+	LayoutOrder = 3,
+	BackgroundColor3 = COLOUR.box,
+	BorderSizePixel = 0,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ScrollBarThickness = 5,
+	ScrollBarImageColor3 = COLOUR.muted,
+}, dock)
+round(playerList, 6)
+make("UIPadding", {
+	PaddingTop = UDim.new(0, 4),
+	PaddingBottom = UDim.new(0, 4),
+	PaddingLeft = UDim.new(0, 4),
+	PaddingRight = UDim.new(0, 9),
+}, playerList)
+make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, playerList)
+
+-- Reasons
+label("Reason", 4, dock)
+local reasonGrid = make("Frame", {
+	Name = "Reasons",
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, REASONS_HEIGHT),
+	LayoutOrder = 5,
+}, dock)
+make("UIGridLayout", {
+	CellSize = UDim2.new(0.5, -REASON_GAP / 2, 0, REASON_HEIGHT),
+	CellPadding = UDim2.new(0, REASON_GAP, 0, REASON_GAP),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, reasonGrid)
+
+-- Details
+local detailsHeader = make("Frame", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, LABEL_HEIGHT),
+	LayoutOrder = 6,
+}, dock)
+label("Details (optional)", 1, detailsHeader)
+local counter = make("TextLabel", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 1, 0),
+	Font = Enum.Font.Gotham,
+	Text = "0/" .. tostring(MAX_DETAILS),
+	TextColor3 = COLOUR.muted,
+	TextSize = 12,
+	TextXAlignment = Enum.TextXAlignment.Right,
+}, detailsHeader)
+local detailsBox = make("TextBox", {
+	Name = "Details",
+	Size = UDim2.new(1, 0, 0, DETAILS_HEIGHT),
+	LayoutOrder = 7,
+	BackgroundColor3 = COLOUR.box,
+	BorderSizePixel = 0,
+	ClearTextOnFocus = false,
+	MultiLine = true,
+	Font = Enum.Font.Gotham,
+	PlaceholderText = "What happened?",
+	PlaceholderColor3 = COLOUR.muted,
+	Text = "",
+	TextColor3 = COLOUR.text,
+	TextSize = 13,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+}, dock)
+round(detailsBox, 6)
+make("UIPadding", {
+	PaddingTop = UDim.new(0, 5),
+	PaddingBottom = UDim.new(0, 5),
+	PaddingLeft = UDim.new(0, 7),
+	PaddingRight = UDim.new(0, 7),
+}, detailsBox)
+
+-- Send button and status line
+local sendButton = make("TextButton", {
+	Name = "SendButton",
+	Size = UDim2.new(1, 0, 0, SEND_HEIGHT),
+	LayoutOrder = 8,
+	BackgroundColor3 = COLOUR.accent,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	Text = "Send to moderators",
+	TextColor3 = COLOUR.text,
+	TextSize = 15,
+}, dock)
+round(sendButton, 8)
+local statusLabel = make("TextLabel", {
+	Name = "Status",
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, STATUS_HEIGHT),
+	LayoutOrder = 9,
+	Font = Enum.Font.Gotham,
+	Text = "",
+	TextColor3 = COLOUR.muted,
+	TextSize = 12,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+}, dock)
+
+-- State -------------------------------------------------------------------------
+
+local selectedUserId = nil
+local selectedReason = nil
+local sending = false
+local requestNumber = 0
+local cooldownUntil = 0
+local cooldownNumber = 0
+local leftPlayers = {} -- [userId] = { name, displayName, leftAt }
+local reasonButtons = {}
+
+local function setStatus(text, colour)
+	statusLabel.Text = text
+	statusLabel.TextColor3 = colour or COLOUR.muted
+end
+
+local function refreshSendButton()
+	if sending then
+		sendButton.Text = "Sending..."
+		sendButton.BackgroundColor3 = COLOUR.accentDim
+	elseif os.clock() < cooldownUntil then
+		sendButton.Text = "Wait " .. tostring(math.ceil(cooldownUntil - os.clock())) .. "s"
+		sendButton.BackgroundColor3 = COLOUR.accentDim
+	else
+		sendButton.Text = "Send to moderators"
+		sendButton.BackgroundColor3 = COLOUR.accent
+	end
+end
+
+local function startCooldown(seconds)
+	cooldownUntil = os.clock() + seconds
+	cooldownNumber = cooldownNumber + 1
+	local thisCooldown = cooldownNumber
+	task.spawn(function()
+		while thisCooldown == cooldownNumber and os.clock() < cooldownUntil do
+			refreshSendButton()
+			task.wait(0.5)
+		end
+		if thisCooldown == cooldownNumber then
+			refreshSendButton()
+		end
+	end)
+end
+
+-- Reasons ------------------------------------------------------------------------
+
+local function refreshReasons()
+	for index, button in ipairs(reasonButtons) do
+		if index == selectedReason then
+			button.BackgroundColor3 = COLOUR.accent
+		else
+			button.BackgroundColor3 = COLOUR.box
+		end
+	end
+end
+
+for index, reasonText in ipairs(REASONS) do
+	local button = make("TextButton", {
+		Name = "Reason" .. tostring(index),
+		LayoutOrder = index,
+		BackgroundColor3 = COLOUR.box,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamMedium,
+		Text = tostring(reasonText),
+		TextColor3 = COLOUR.text,
+		TextScaled = true,
+	}, reasonGrid)
+	round(button, 6)
+	make("UITextSizeConstraint", { MaxTextSize = 13, MinTextSize = 8 }, button)
+	make("UIPadding", {
+		PaddingTop = UDim.new(0, 5),
+		PaddingBottom = UDim.new(0, 5),
+		PaddingLeft = UDim.new(0, 6),
+		PaddingRight = UDim.new(0, 6),
+	}, button)
+	button.Activated:Connect(function()
+		selectedReason = index
+		refreshReasons()
+	end)
+	table.insert(reasonButtons, button)
+end
+
+-- Player list ----------------------------------------------------------------------
+
+local function rebuildPlayerList()
+	for _, child in ipairs(playerList:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+
+	local entries = {}
+	local present = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		present[player.UserId] = true
+		if player ~= localPlayer or ALLOW_SELF then
+			local suffix = ""
+			if player == localPlayer then
+				suffix = "  [you: Studio test only]"
+			end
+			table.insert(entries, { userId = player.UserId, name = player.Name, displayName = player.DisplayName, suffix = suffix, order = 1 })
+		end
+	end
+	local expired = {}
+	for userId, gone in pairs(leftPlayers) do
+		if os.clock() - gone.leftAt > RECENTLY_LEFT_SECONDS then
+			table.insert(expired, userId)
+		elseif not present[userId] then
+			table.insert(entries, { userId = userId, name = gone.name, displayName = gone.displayName, suffix = "  [left]", order = 2 })
+		end
+	end
+	for _, userId in ipairs(expired) do
+		leftPlayers[userId] = nil
+	end
+	table.sort(entries, function(a, b)
+		if a.order ~= b.order then
+			return a.order < b.order
+		end
+		return string.lower(a.displayName) < string.lower(b.displayName)
+	end)
+
+	local stillThere = false
+	for position, entry in ipairs(entries) do
+		if entry.userId == selectedUserId then
+			stillThere = true
+		end
+		local row = make("TextButton", {
+			Name = "Player" .. tostring(entry.userId),
+			Size = UDim2.new(1, 0, 0, ROW_HEIGHT),
+			LayoutOrder = position,
+			BackgroundColor3 = COLOUR.boxHover,
+			BorderSizePixel = 0,
+			Font = Enum.Font.Gotham,
+			Text = entry.displayName .. " (@" .. entry.name .. ")" .. entry.suffix,
+			TextColor3 = COLOUR.text,
+			TextSize = 13,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, playerList)
+		if entry.userId == selectedUserId then
+			row.BackgroundColor3 = COLOUR.accent
+		end
+		round(row, 5)
+		make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, row)
+		row.Activated:Connect(function()
+			selectedUserId = entry.userId
+			rebuildPlayerList()
+		end)
+	end
+	if not stillThere then
+		selectedUserId = nil
+	end
+
+	if #entries == 0 then
+		make("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, ROW_HEIGHT),
+			Font = Enum.Font.Gotham,
+			Text = "No other players in this server.",
+			TextColor3 = COLOUR.muted,
+			TextSize = 13,
+		}, playerList)
+	end
+end
+
+Players.PlayerAdded:Connect(function(player)
+	leftPlayers[player.UserId] = nil
+	if dock.Visible then
+		rebuildPlayerList()
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	if player ~= localPlayer then
+		leftPlayers[player.UserId] = { name = player.Name, displayName = player.DisplayName, leftAt = os.clock() }
+	end
+	-- Wait a moment so the player has gone from the game before the list is redrawn.
+	task.delay(0.3, function()
+		if dock.Visible then
+			rebuildPlayerList()
+		end
+	end)
+end)
+
+-- Details box: keep the text inside the limit and show the count ---------------------
+
+detailsBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local text = detailsBox.Text
+	local length = utf8.len(text)
+	if length == nil then
+		length = #text
+	end
+	if length > MAX_DETAILS then
+		local cut = utf8.offset(text, MAX_DETAILS + 1) or (MAX_DETAILS + 1)
+		detailsBox.Text = string.sub(text, 1, cut - 1)
+		return
+	end
+	counter.Text = tostring(length) .. "/" .. tostring(MAX_DETAILS)
+end)
+
+-- Opening and closing ---------------------------------------------------------------
+
+openButton.Activated:Connect(function()
+	openButton.Visible = false
+	dock.Visible = true
+	rebuildPlayerList()
+	refreshSendButton()
+end)
+
+closeButton.Activated:Connect(function()
+	dock.Visible = false
+	openButton.Visible = true
+end)
+
+-- Sending ---------------------------------------------------------------------------
+
+sendButton.Activated:Connect(function()
+	if sending or os.clock() < cooldownUntil then
+		return
+	end
+	if not selectedUserId then
+		setStatus("Pick the player you are reporting.", COLOUR.warn)
+		return
+	end
+	if not selectedReason then
+		setStatus("Pick a reason.", COLOUR.warn)
+		return
+	end
+
+	sending = true
+	requestNumber = requestNumber + 1
+	local thisRequest = requestNumber
+	refreshSendButton()
+	setStatus("", COLOUR.muted)
+	remote:FireServer(selectedUserId, selectedReason, detailsBox.Text)
+
+	task.delay(REPLY_TIMEOUT_SECONDS, function()
+		if sending and thisRequest == requestNumber then
+			sending = false
+			refreshSendButton()
+			setStatus("No answer from the server. Please try again.", COLOUR.warn)
+		end
+	end)
+end)
+
+remote.OnClientEvent:Connect(function(ok, message, waitSeconds)
+	sending = false
+	if ok then
+		setStatus(tostring(message), COLOUR.good)
+		selectedUserId = nil
+		selectedReason = nil
+		detailsBox.Text = ""
+		refreshReasons()
+		rebuildPlayerList()
+	else
+		setStatus(tostring(message), COLOUR.bad)
+	end
+	if type(waitSeconds) == "number" and waitSeconds > 0 then
+		startCooldown(waitSeconds)
+	else
+		refreshSendButton()
+	end
+end)
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>
