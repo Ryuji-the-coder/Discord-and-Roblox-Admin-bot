@@ -48,7 +48,7 @@ local ONE_RANK_AT_A_TIME = true
 -- between two point awards for the same staff member.
 local MIN_SECONDS_BETWEEN_POINTS = 15
 
--- Your group, and the name of the till script in ServerScriptService.
+-- Your group, and the name of the till script in ServerScriptService (it can be inside a folder).
 local GROUP_ID = 0 -- <<< FILL IN: your group ID (the number in your group's web address)
 local TILL_SCRIPT_NAME = "CafeTillSystem"
 
@@ -81,6 +81,19 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
+local function findInServerScripts(name, timeout)
+	-- looks inside folders too (e.g. ServerScriptService > General > CafeTillSystem)
+	local waited = 0
+	repeat
+		local found = ServerScriptService:FindFirstChild(name, true)
+		if found then
+			return found
+		end
+		task.wait(1)
+		waited = waited + 1
+	until waited >= timeout
+	return nil
+end
 
 local IS_STUDIO = RunService:IsStudio()
 local CHECK_SECONDS = 30
@@ -619,9 +632,9 @@ local function isSelfOrder(staff, customer)
 end
 
 task.spawn(function()
-	local till = ServerScriptService:WaitForChild(TILL_SCRIPT_NAME, 30)
+	local till = findInServerScripts(TILL_SCRIPT_NAME, 30)
 	if not till then
-		warn("[PointsAndRanks] Couldn't find \"" .. TILL_SCRIPT_NAME .. "\" in ServerScriptService, so orders won't give points. Check TILL_SCRIPT_NAME.")
+		warn("[PointsAndRanks] Couldn't find \"" .. TILL_SCRIPT_NAME .. "\" in ServerScriptService (or any folder in it), so orders won't give points. Check TILL_SCRIPT_NAME.")
 		return
 	end
 	local paid = till:WaitForChild("OrderPaid", 10)

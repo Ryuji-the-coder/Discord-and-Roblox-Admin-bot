@@ -734,6 +734,13 @@ Then switch the add-on **on** and click **Sync everyone now**. Members who've us
 
 To do this in your HR server, pick that server at the top of the dashboard first.
 
+## Step 26: Roblox outage alerts (v41)
+
+Nothing to set up. The health alerts (Add-ons > **Health alerts**) now tell apart two kinds of problem:
+
+* **Your cookie or API key is broken** (deleted, expired or missing a permission): you're told straight away with **⚠️ … has stopped working** and how to fix it. Same as before.
+* **Roblox itself is down** (Roblox errors like "Exception was thrown by handler", or the bot can't reach Roblox): the bot waits. If it fixes itself within 30 minutes, which it usually does, you get **no message**. If it lasts longer, you get one **⏳ Roblox is having problems** message, and **✅ Roblox is working again** when it's back. There's nothing for you to fix.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:

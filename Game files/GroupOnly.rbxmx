@@ -1,0 +1,83 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXGROUPONLY000000000000000000000001">
+		<Properties>
+			<string name="Name">GroupOnly</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	GROUP ONLY  (server script)
+	Put this in ServerScriptService. Players who aren't in your group
+	are kicked straight away with a message telling them to join.
+	Fill in GROUP_ID. The other settings are optional.
+]]
+
+-- SETTINGS ------------------------------------------------------------------
+local GROUP_ID = 0 -- <<< FILL IN: your group ID (the number in your group's web address)
+-- Lowest group rank allowed in (1 = any member). Example: 2 = rank 2 and above.
+local MIN_RANK = 1
+-- Roblox user IDs that can always join, even if not in the group (alts, testers).
+local ALWAYS_ALLOW = {
+	-- 123456789,
+}
+-- The message people see when they're kicked.
+local KICK_MESSAGE = "You need to be in our Roblox group to join this game. Join the group, then rejoin."
+-- If Roblox can't tell us someone's group (Roblox having problems), let them in?
+-- true = let them in. false = kick them and ask them to try again.
+local LET_IN_IF_ROBLOX_IS_DOWN = true
+------------------------------------------------------------------------------
+
+local Players = game:GetService("Players")
+
+if GROUP_ID == 0 then
+	warn("[GroupOnly] Fill in GROUP_ID at the top of the GroupOnly script. Until then, everyone can join.")
+	return
+end
+
+local allowed = {}
+for _, id in ipairs(ALWAYS_ALLOW) do
+	allowed[tonumber(id)] = true
+end
+
+local function getRank(player)
+	for attempt = 1, 3 do
+		local ok, rank = pcall(function()
+			return player:GetRankInGroup(GROUP_ID)
+		end)
+		if ok and type(rank) == "number" then
+			return rank
+		end
+		task.wait(attempt)
+	end
+	return nil
+end
+
+local function check(player)
+	if allowed[player.UserId] or game.CreatorId == player.UserId then
+		return
+	end
+	local rank = getRank(player)
+	if player.Parent == nil then
+		return
+	end
+	if rank == nil then
+		if LET_IN_IF_ROBLOX_IS_DOWN then
+			warn("[GroupOnly] Couldn't check " .. player.Name .. "'s group, so they were let in.")
+		else
+			player:Kick("We couldn't check your group right now. Please try again in a minute.")
+		end
+		return
+	end
+	if rank < MIN_RANK then
+		print("[GroupOnly] " .. player.Name .. " isn't in the group (or their rank is too low), so they were removed.")
+		player:Kick(KICK_MESSAGE)
+	end
+end
+
+Players.PlayerAdded:Connect(check)
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(check, player)
+end
+]]></ProtectedString>
+		</Properties>
+	</Item>
+</roblox>
