@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<title>Set up</title>
+</head>
+<body>
+<form class="card" id="f">
+  <h1>Your dashboard address</h1>
+  <p>Type the address you open the dashboard with. It's in <code>DASHBOARD_URL</code> in the bot's settings.txt, and usually ends in <code>.ts.net</code>.</p>
+  <label for="url">Address</label>
+  <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://your-mac.your-tailnet.ts.net">
+  <p class="err" id="err" role="alert"></p>
+  <button type="submit">Open dashboard</button>
+  <p style="margin-top:16px;font-size:14px">The phone needs the <strong>Tailscale</strong> app turned on to reach it. To change this later, press and hold the app's icon and tap <strong>Change address</strong>.</p>
+</form>
+<script>
+  var input = document.getElementById('url');
+  try { input.value = window.StaffPanelApp.getUrl() || ''; } catch (e) {}
+  document.getElementById('f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = input.value.trim();
+    if (!v) { document.getElementById('err').textContent = 'Type the address first.'; return; }
+    window.StaffPanelApp.setUrl(v);
+  });
+</script>
+</body>
+</html>

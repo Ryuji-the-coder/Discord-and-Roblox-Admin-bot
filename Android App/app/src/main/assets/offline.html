@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<title>Can't connect</title>
+</head>
+<body>
+<div class="card">
+  <h1>Can't reach the dashboard</h1>
+  <p>Check these, then tap Try again:</p>
+  <ol>
+    <li>The <strong>Tailscale</strong> app on this phone is switched on.</li>
+    <li>The computer running the bot is on and awake.</li>
+    <li>The bot is running.</li>
+  </ol>
+  <button id="retry">Try again</button>
+  <button id="change" class="plain">Change address</button>
+</div>
+<script>
+  document.getElementById('retry').onclick = function () { window.StaffPanelApp.retry(); };
+  document.getElementById('change').onclick = function () { window.StaffPanelApp.changeAddress(); };
+</script>
+</body>
+</html>

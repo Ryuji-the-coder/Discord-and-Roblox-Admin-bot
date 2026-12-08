@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.staffpanel'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.staffpanel'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        // Signed with a key made on the build machine (see the workflow).
+        release {
+            storeFile file(System.getenv('APP_KEYSTORE') ?: 'none.jks')
+            storePassword System.getenv('APP_KEYSTORE_PASSWORD') ?: ''
+            keyAlias 'staffpanel'
+            keyPassword System.getenv('APP_KEYSTORE_PASSWORD') ?: ''
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}
