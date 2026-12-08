@@ -84,6 +84,19 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
+local function findInServerScripts(name, timeout)
+	-- looks inside folders too (e.g. ServerScriptService > General > CafeTillSystem)
+	local waited = 0
+	repeat
+		local found = ServerScriptService:FindFirstChild(name, true)
+		if found then
+			return found
+		end
+		task.wait(1)
+		waited = waited + 1
+	until waited >= timeout
+	return nil
+end
 local Workspace = game:GetService("Workspace")
 local TextService = game:GetService("TextService")
 
@@ -124,7 +137,7 @@ local function isStaff(player)
 end
 
 local function pointsApi()
-	local pr = ServerScriptService:FindFirstChild("PointsAndRanks")
+	local pr = ServerScriptService:FindFirstChild("PointsAndRanks", true)
 	return pr and pr:FindFirstChild("PointsApi")
 end
 
@@ -269,9 +282,9 @@ local function giveStamp(customer)
 end
 
 task.spawn(function()
-	local till = ServerScriptService:WaitForChild(TILL_SCRIPT_NAME, 30)
+	local till = findInServerScripts(TILL_SCRIPT_NAME, 30)
 	if not till then
-		warn("[CafeExtras] Couldn't find \"" .. TILL_SCRIPT_NAME .. "\" in ServerScriptService, so orders aren't counted. Check TILL_SCRIPT_NAME.")
+		warn("[CafeExtras] Couldn't find \"" .. TILL_SCRIPT_NAME .. "\" in ServerScriptService (or any folder in it), so orders aren't counted. Check TILL_SCRIPT_NAME.")
 		return
 	end
 	local paid = till:WaitForChild("OrderPaid", 10)

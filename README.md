@@ -32,6 +32,7 @@ Everything else in `settings.txt` is optional.
 | `PointsAndRanks` | Your group ID in `GROUP_ID` |
 | `CafeExtras` | Your group ID in `GROUP_ID` |
 | `ModCall` | Your Discord webhook link in `WEBHOOK_URL` |
+| `GroupOnly` (optional) | Your group ID in `GROUP_ID` |
 
 The game scripts and the bot share save names that start with `AdminBot_`. If you rename one, rename it in both places.
 

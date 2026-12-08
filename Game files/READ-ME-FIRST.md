@@ -14,8 +14,9 @@ If a script with the same name is already there, **delete the old one first** (r
 | 4 | **PointsAndRanks.rbxmx** | Points for till orders, the Rank Shop, double points, tips and loyalty rewards | `RANK_REWARDS` (see POINTS-AND-RANKS-SETUP.md) |
 | 5 | **CafeExtras.rbxmx** | Live cafe board, waiting alerts, orders per day, regulars and loyalty stamps, tip jar, practice till, specials board | `STAFF_MIN_RANK` (line marked **FILL IN**): your lowest staff rank number |
 | 6 | **BoosterPerks.rbxmx** | "Server Booster" tag for Discord boosters | Nothing |
+| 7 | **GroupOnly.rbxmx** | Only your group's members can join that game (for example a quiz or training game) | Your group ID in `GROUP_ID` (optional: `MIN_RANK`, `ALWAYS_ALLOW`) |
 
-**4 and 5 need CafeTillSystem** (your till) in ServerScriptService too.
+**4 and 5 need CafeTillSystem** (your till) in ServerScriptService too. It can be inside a folder.
 
 ## Parts to add (optional)
 
@@ -31,5 +32,5 @@ On the **Home** tab, click **Part**, put it where you want, and in **Properties*
 
 ## Which games?
 
-* Your **main cafe game**: all six.
-* **Other group games** (e.g. Training Centre): 1 and 2 at least. Add the others only if you want those features there.
+* Your **main cafe game**: 1 to 6.
+* **Other group games** (e.g. a quiz or training game): 1 and 2 at least, plus 7 if only group members should get in. Don't add 4 or 5 to games without the cafe till.
