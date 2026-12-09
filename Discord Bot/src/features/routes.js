@@ -484,6 +484,7 @@ const HANDLERS = {
   '/api/hub': (...a) => require('./hub').hub(...a),
   ...require('../plus/routes'), // v35
   ...require('../dash/routes'), // v36 (dashboard only)
+  ...require('../big/routes'), // v42
 };
 
 module.exports = { handle, HANDLERS };

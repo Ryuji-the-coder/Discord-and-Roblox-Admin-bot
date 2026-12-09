@@ -16,6 +16,7 @@
 <script src="/app.js" defer></script>
 <script src="/features.js" defer></script>
 <script src="/personal.js" defer></script>
+<script src="/big.js" defer></script>
 </head>
 <body>
 
@@ -42,6 +43,13 @@
     </label>
     <button type="submit" id="loginButton" class="primary">Log in</button>
     <p id="loginError" class="error" role="alert"></p>
+    <button type="button" id="phoneLogin" class="link">Log in with my phone instead</button>
+    <div id="phoneLoginBox" class="phone-login" hidden>
+      <p class="small">On a phone where you're already logged in, open <strong>My account &gt; Log in another device</strong> and type these numbers, or scan the code with the phone's camera:</p>
+      <p id="phoneCode" class="phone-code"></p>
+      <img id="phoneQr" alt="Login code" width="200" height="200">
+      <p id="phoneLoginNote" class="muted small"></p>
+    </div>
   </form>
   <form id="mustChangeForm" class="card login-card" hidden>
     <h1>Choose your own password</h1>
@@ -124,6 +132,8 @@
       <button type="button" data-page="quiz" data-perm="quiz ranks lists"><span class="ico" aria-hidden="true">✓</span>Quiz Centre</button>
       <button type="button" data-page="points" data-perm="lists"><span class="ico" aria-hidden="true">★</span>Cafe points</button>
       <button type="button" data-page="mods"><span class="ico" aria-hidden="true">⚑</span>In-game moderators</button>
+      <button type="button" data-page="gametools" data-perm="quiz accounts ranks lists"><span class="ico" aria-hidden="true">✎</span>Game editors</button>
+      <button type="button" data-page="cafe" data-perm="lists host"><span class="ico" aria-hidden="true">☕</span>Cafe</button>
       <p class="nav-group">Staff tools</p>
       <button type="button" data-page="sessions" data-perm="host lists"><span class="ico" aria-hidden="true">⏱</span>Shifts &amp; training</button>
       <button type="button" data-page="activity" data-perm="lists host ranks"><span class="ico" aria-hidden="true">☑</span>Staff activity</button>
@@ -131,6 +141,7 @@
       <button type="button" data-page="promotions"><span class="ico" aria-hidden="true">⬆</span>Promotion requests</button>
       <button type="button" data-page="training" data-perm="lists ranks host"><span class="ico" aria-hidden="true">✪</span>Staff training</button>
       <button type="button" data-page="hub" data-perm="lists ranks host accounts"><span class="ico" aria-hidden="true">♥</span>Staff hub</button>
+      <button type="button" data-page="handbook"><span class="ico" aria-hidden="true">📖</span>Handbook &amp; feedback</button>
       <button type="button" data-page="stats"><span class="ico" aria-hidden="true">▤</span>Stats</button>
       <button type="button" data-page="trends" data-perm="lists discordtools"><span class="ico" aria-hidden="true">↗</span>Trends</button>
       <button type="button" data-page="announce" data-perm="announce"><span class="ico" aria-hidden="true">✎</span>Announcements</button>
@@ -145,6 +156,7 @@
       <p class="nav-group">Admin</p>
       <button type="button" data-page="staff" data-perm="accounts"><span class="ico" aria-hidden="true">⚙</span>Staff accounts</button>
       <button type="button" data-page="adminlog" data-perm="owner"><span class="ico" aria-hidden="true">☰</span>Admin log</button>
+      <button type="button" data-page="system" data-perm="owner"><span class="ico" aria-hidden="true">⚙</span>System</button>
       <button type="button" data-page="addons" data-perm="accounts"><span class="ico" aria-hidden="true">✚</span>Add-ons</button>
       <button type="button" data-page="account"><span class="ico" aria-hidden="true">◉</span>My account</button>
       <button type="button" data-page="help" data-perm="owner" data-help-nav="1"><span class="ico" aria-hidden="true">?</span>Help guide</button>
@@ -317,6 +329,7 @@
               <dt>In game now</dt><dd id="pInGame"></dd>
             </dl>
 
+            <div id="tpChips" class="chips" hidden></div>
             <label class="field">Reason / note (goes in the log, and on the watchlist)
               <input id="aReason" maxlength="300" placeholder="Why">
             </label>
@@ -416,6 +429,11 @@
               </div>
             </div>
             <div id="pExtra" class="p-extra" hidden></div>
+            <div id="pEvidence" class="p-extra" data-perm="lists strikes gameban" hidden>
+              <h4>Evidence</h4>
+              <div id="evList" class="evidence-grid"></div>
+              <div class="row" data-perm="strikes gameban groupban"><input type="file" id="evFile" accept="image/*"><input id="evNote" placeholder="What it shows (optional)" maxlength="300"><button type="button" id="evAdd">Add picture</button></div>
+            </div>
           </div>
         </section>
       </div>
@@ -894,6 +912,40 @@
           <ul id="histList" class="list"></ul>
           <a id="exportCsv" class="button-link spaced" href="/api/export/history.csv">Download all history (CSV for Excel or Google Sheets)</a>
         </section>
+        <section class="card wide">
+          <h3>Needs a look</h3>
+          <p class="small muted">Repeat offenders (3+ warnings, kicks, bans or strikes in 30 days) and temporary bans ending in the next 3 days.</p>
+          <button type="button" id="ofLoad">Show</button>
+          <ul id="ofList" class="list spaced"></ul>
+        </section>
+        <section class="card">
+          <h3>Ban templates</h3>
+          <p class="small muted">Tap one on a player's page to fill in the reason, message and length.</p>
+          <ul id="tpList" class="list compact"></ul>
+          <details data-perm="gameban groupban strikes"><summary>Add a template</summary>
+            <label class="field">Name<input id="tpName" maxlength="40" placeholder="Exploiting"></label>
+            <label class="field">Reason (for the log)<input id="tpReason" maxlength="300"></label>
+            <label class="field">Message the player sees (optional)<input id="tpMessage" maxlength="200"></label>
+            <label class="field">Game ban length<select id="tpHours"><option value="1">1 hour</option><option value="24">1 day</option><option value="72">3 days</option><option value="168" selected>1 week</option><option value="720">30 days</option><option value="0">Permanent</option></select></label>
+            <button type="button" id="tpAdd" class="primary">Add</button>
+          </details>
+        </section>
+        <section class="card" data-perm="accounts discordtools">
+          <h3>Discord word filter</h3>
+          <p class="small muted">Words or phrases Discord blocks before anyone sees them (one per line). Uses Discord's own AutoMod, so it works even if the bot is off.</p>
+          <textarea id="wfWords" rows="5"></textarea>
+          <div class="row"><select id="wfAlert"><option value="">No alert</option></select><select id="wfTimeout"><option value="0">No timeout</option><option value="60">1 minute timeout</option><option value="300">5 minute timeout</option><option value="600">10 minute timeout</option><option value="3600">1 hour timeout</option></select></div>
+          <button type="button" id="wfSave" class="primary spaced">Save</button>
+        </section>
+        <section class="card wide" data-perm="owner">
+          <h3>Mass action</h3>
+          <p class="small muted">Do one thing to many players at once (up to 50). Each one is logged as normal.</p>
+          <div class="row"><select id="maAction"></select><select id="maHours"><option value="24">1 day</option><option value="168" selected>1 week</option><option value="720">30 days</option><option value="0">Permanent</option></select></div>
+          <label class="field">Usernames or user IDs (one per line, or split with commas)<textarea id="maUsers" rows="4"></textarea></label>
+          <label class="field">Reason<input id="maReason" maxlength="300"></label>
+          <div class="row"><input id="maPassword" type="password" placeholder="Your password" autocomplete="current-password"><button type="button" id="maGo" class="danger">Do it</button></div>
+          <ul id="maResults" class="list spaced"></ul>
+        </section>
         <section class="card">
           <h3>Temporary group bans</h3>
           <button id="tempLoad" type="button">Show</button>
@@ -925,6 +977,25 @@
     <!-- ------------------------------ DISCORD ------------------------------ -->
     <section class="page" data-page="discord" hidden>
       <div class="grid">
+        <section class="card wide" data-perm="announce" id="embedCard">
+          <h3>Embed builder</h3>
+          <div class="two-col">
+            <div>
+              <label class="field">Channel<select id="ebChannel"></select></label>
+              <label class="field">Message above it (optional)<input id="ebContent" maxlength="1000"></label>
+              <label class="field">Title<input id="ebTitle" maxlength="256"></label>
+              <label class="field">Text<textarea id="ebText" rows="5" maxlength="4000"></textarea></label>
+              <div class="row"><label class="field">Colour<input id="ebColor" type="color" value="#e8a33d"></label><label class="field">Picture link (https://…)<input id="ebImage" maxlength="500"></label></div>
+              <label class="field">Small picture link (top right, optional)<input id="ebThumb" maxlength="500"></label>
+              <label class="field">Footer (optional)<input id="ebFooter" maxlength="200"></label>
+              <label class="field">Extra boxes (optional, one per line: heading | text)<textarea id="ebFields" rows="3"></textarea></label>
+              <label class="switch-row"><input type="checkbox" id="ebTime"> Show the date and time</label>
+              <label class="switch-row"><input type="checkbox" id="ebPing"> Allow @role and @everyone pings</label>
+              <div class="buttons spaced"><button type="button" id="ebPost" class="primary">Post it</button></div>
+            </div>
+            <div><p class="muted small">Preview</p><div id="ebPreview" class="embed-preview"></div></div>
+          </div>
+        </section>
         <section class="card wide">
           <h3>Discord server</h3>
           <dl id="dInfo" class="facts"></dl>
@@ -1091,6 +1162,7 @@
                 <option value="none">Lookups only</option>
               </select>
             </label>
+            <label class="switch-row"><input type="checkbox" id="newViewOnly"> View only (can open every page, but can't change anything)</label>
             <label class="switch-row"><input type="checkbox" id="newRequire2fa"> Require two-step login (an authenticator app like Microsoft Authenticator or Google Authenticator)</label>
             <p class="muted small">If ticked, they have to set it up the first time they log in, before they can use anything else.</p>
             <p class="muted small">You can change every permission afterwards with Edit access.</p>
@@ -1272,6 +1344,168 @@
       <div id="trendCards" class="grid"></div>
     </section>
 
+    <section class="page" data-page="system" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>What's broken?</h3>
+          <p class="small muted">Checks everything the bot needs, and says how to fix anything that's wrong.</p>
+          <div class="buttons"><button type="button" id="sysCheck" class="primary">Check now</button><button type="button" id="sysRestart">Restart the bot</button></div>
+          <ul id="sysChecks" class="list spaced checks"></ul>
+        </section>
+        <section class="card">
+          <h3>Update the bot</h3>
+          <p class="small muted">Pick the new bot zip (as you downloaded it). Your settings and data are kept, and the old version is saved so you can go back.</p>
+          <input type="file" id="updFile" accept=".zip,application/zip">
+          <p id="updInfo" class="small"></p>
+          <div class="buttons" id="updGo" hidden><button type="button" id="updApply" class="primary">Install and restart</button></div>
+          <h4>Go back to an older version</h4>
+          <p id="sysVersion" class="small muted"></p>
+          <div class="row"><select id="updCopies" aria-label="Saved versions"></select><button type="button" id="updRollback">Go back</button></div>
+        </section>
+        <section class="card">
+          <h3>Storage</h3>
+          <ul id="stoSummary" class="list compact"></ul>
+          <div class="buttons spaced"><button type="button" data-clean="logs">Trim the log</button><button type="button" data-clean="backups">Keep only 7 backups</button><button type="button" data-clean="transcripts">Remove old ticket copies</button></div>
+          <details class="spaced"><summary>Biggest data files</summary><ul id="stoFiles" class="list compact"></ul></details>
+        </section>
+        <section class="card wide">
+          <h3>Settings</h3>
+          <p class="small muted">The same as settings.txt. Secret values (tokens, cookies, keys, passwords) are never shown: leave them empty to keep them, or type a new one to replace it. Your settings are checked before saving.</p>
+          <div id="setList" class="settings-list"></div>
+          <div class="row spaced"><input id="setPassword" type="password" placeholder="Your password, to save" autocomplete="current-password"><label class="switch-row"><input type="checkbox" id="setRestart" checked> Restart the bot after saving</label><button type="button" id="setSave" class="primary">Save settings</button></div>
+        </section>
+        <section class="card wide">
+          <h3>Error log</h3>
+          <form id="logForm" class="row"><select id="logOnly"><option value="problems">Problems only</option><option value="all">Everything</option></select><input id="logQ" placeholder="Search" maxlength="60"><button type="submit">Show</button></form>
+          <ul id="logList" class="list spaced log-list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="page" data-page="gametools" hidden>
+      <div class="grid">
+        <section class="card wide" data-perm="quiz accounts">
+          <h3>Quiz Centre questions</h3>
+          <p class="small muted">One question per line: the question | the right answer | wrong answers (up to 3), split with |. Needs the Quiz editor files in the Quiz Centre (see the game files). New Quiz Centre servers use the changes; your own questions show in English for every language.</p>
+          <div class="row"><label class="field">Pass mark<input id="qzPass" type="number" min="1" max="50" value="8"></label><label class="field">Questions in each attempt<input id="qzPer" type="number" min="1" max="50" value="10"></label><label class="field">Your questions<select id="qzMode"><option value="add">Add to the built-in ones</option><option value="replace">Replace the built-in ones</option></select></label></div>
+          <label class="field">Questions<textarea id="qzQuestions" rows="8" placeholder="What do you say first? | Welcome to the cafe! | What do you want? | Nothing"></textarea></label>
+          <div class="buttons"><button type="button" id="qzSave" class="primary">Save</button><button type="button" id="qzOff">Go back to the game's own questions</button></div>
+        </section>
+        <section class="card" data-perm="accounts">
+          <h3>Rank Shop</h3>
+          <p class="small muted">One rank per line: rank number (or exact name) = points, e.g. <code>4 = 200</code>. Leave empty to use the ranks in the PointsAndRanks script.</p>
+          <textarea id="gtRankList" rows="6"></textarea>
+          <div class="buttons spaced"><button type="button" id="rsSave" class="primary">Save</button></div>
+        </section>
+        <section class="card" data-perm="accounts announce">
+          <h3>Menu</h3>
+          <p class="small muted">One item per line: name | price (optional) | category (optional). Used by the practice till, the specials board, and your own scripts (ReplicatedStorage &gt; CafeMenu).</p>
+          <textarea id="mnList" rows="6" placeholder="Latte | 5 | Drinks"></textarea>
+          <div class="buttons spaced"><button type="button" id="mnSave" class="primary">Save</button></div>
+        </section>
+        <section class="card" data-perm="ranks">
+          <h3>Give or take points</h3>
+          <form id="gtPointsForm">
+            <label class="field">Roblox username<input id="ptUser" maxlength="40" autocapitalize="none" spellcheck="false"></label>
+            <div class="row"><label class="field">Points (use - to take away)<input id="ptAmount" type="number" min="-10000" max="10000" value="10"></label></div>
+            <label class="field">Reason<input id="ptReason" maxlength="80"></label>
+            <button type="submit" class="primary">Save</button>
+          </form>
+        </section>
+        <section class="card" data-perm="lists">
+          <h3>Points leaderboard</h3>
+          <p id="lbSeason" class="small muted"></p>
+          <ol id="lbList" class="list compact"></ol>
+          <div class="row spaced" data-perm="accounts"><input id="lbName" placeholder="New season name (optional)" maxlength="40"><button type="button" id="lbNew">Start a new season</button></div>
+        </section>
+        <section class="card wide" data-perm="lists">
+          <h3>Game script versions</h3>
+          <p class="small muted">Which of the bot's scripts each game is running. Needs at least one server open in each game.</p>
+          <button type="button" id="scCheck">Check</button>
+          <div id="scList" class="spaced"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="page" data-page="cafe" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>How the cafe is doing</h3>
+          <div class="row"><select id="cfDays"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select><button type="button" id="cfLoad">Refresh</button><button type="button" id="cfReport" data-perm="accounts">Post the daily report now</button></div>
+          <p id="cfNote" class="small muted"></p>
+          <dl id="cfFacts" class="facts"></dl>
+        </section>
+        <section class="card wide">
+          <h3>Players over time</h3>
+          <div id="cfPlayers" class="chart"></div>
+          <h4>Busiest times (average players)</h4>
+          <div id="cfHeat" class="heat"></div>
+        </section>
+        <section class="card">
+          <h3>Orders by hour</h3>
+          <div id="cfHours" class="chart"></div>
+          <h4>Ratings</h4>
+          <div id="cfStars"></div>
+        </section>
+        <section class="card">
+          <h3>Goals</h3>
+          <ul id="glList" class="list"></ul>
+          <form id="glForm" class="spaced" data-perm="accounts">
+            <label class="field">Goal<input id="glName" maxlength="60" placeholder="1,000 orders this month"></label>
+            <div class="row"><select id="glMetric"></select><input id="glTarget" type="number" min="1" placeholder="Target"><select id="glPeriod"><option value="month">This month</option><option value="week">This week</option></select></div>
+            <button type="submit" class="primary">Add goal</button>
+          </form>
+        </section>
+        <section class="card wide">
+          <h3>Order mistakes</h3>
+          <form id="mkForm" class="row" data-perm="host strikes">
+            <input id="mkStaff" placeholder="Staff username" maxlength="40" autocapitalize="none">
+            <select id="mkKind"><option value="wrong item">Wrong item</option><option value="missed item">Missed item</option><option value="slow">Too slow</option><option value="rude">Rude</option><option value="other">Other</option></select>
+            <input id="mkWhat" placeholder="What happened" maxlength="300">
+            <button type="submit" class="primary">Log it</button>
+          </form>
+          <p id="mkTop" class="small spaced"></p>
+          <ul id="mkList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="page" data-page="handbook" hidden>
+      <div class="grid">
+        <section class="card wide">
+          <h3>Staff handbook</h3>
+          <div id="hbPages"></div>
+          <details id="hbEdit" class="spaced" data-perm="accounts"><summary>Add or edit a page</summary>
+            <input type="hidden" id="hbId">
+            <label class="field">Title<input id="hbTitle" maxlength="80"></label>
+            <label class="field">Text (blank lines start a new paragraph; lines starting with - become bullet points)<textarea id="hbBody" rows="10"></textarea></label>
+            <div class="buttons"><button type="button" id="hbSave" class="primary">Save page</button><button type="button" id="hbNew">New page</button></div>
+          </details>
+        </section>
+        <section class="card">
+          <h3>Feedback about a team member</h3>
+          <p class="small muted">Only admins see it. The person it's about never sees who sent it.</p>
+          <form id="fbForm">
+            <label class="field">Who is it about? (dashboard or Roblox name)<input id="fbAbout" maxlength="40"></label>
+            <label class="field">Type<select id="fbKind"><option value="praise">Praise</option><option value="tip">Tip to improve</option><option value="concern">Concern</option></select></label>
+            <label class="field">Your feedback<textarea id="fbText" rows="4" maxlength="1500"></textarea></label>
+            <button type="submit" class="primary">Send</button>
+          </form>
+        </section>
+        <section class="card">
+          <h3 id="fbListTitle">Feedback you've sent</h3>
+          <input id="fbFilter" placeholder="Filter by name" maxlength="40">
+          <ul id="fbList" class="list spaced"></ul>
+        </section>
+        <section class="card wide" data-perm="ranks">
+          <h3>Demotion suggestions</h3>
+          <p class="small muted">Staff with no shifts, orders or Discord messages for a long time (staff on leave are left out). Nothing happens unless you press Demote.</p>
+          <div class="row"><select id="dmDays"><option value="30">30 days</option><option value="45">45 days</option><option value="60">60 days</option><option value="90">90 days</option></select><button type="button" id="dmLoad">Show</button></div>
+          <ul id="dmList" class="list spaced"></ul>
+        </section>
+      </div>
+    </section>
+
     <section class="page" data-page="help" hidden>
       <section class="card spaced-bottom">
         <input id="helpSearch" placeholder="Search the guide, e.g. tickets, Tailscale, restart" aria-label="Search the help guide">
@@ -1432,6 +1666,15 @@
     <section class="page" data-page="account" hidden>
       <div class="grid">
         <p id="need2faNote" class="warn-note wide" hidden>An admin has made two-step login required for your account. Turn it on below to use the rest of the dashboard.</p>
+        <section class="card" id="otherDeviceCard">
+          <h3>Log in another device</h3>
+          <p class="small muted">On the other device (for example a computer), tap <strong>Log in with my phone instead</strong> on the login page, then type the numbers it shows here.</p>
+          <form id="otherDeviceForm" class="row">
+            <input id="otherDeviceCode" inputmode="numeric" placeholder="123-456" maxlength="7" autocomplete="off">
+            <button type="submit" class="primary">Log it in</button>
+          </form>
+          <p id="otherDeviceNote" class="small muted"></p>
+        </section>
         <section class="card" id="twoStepCard">
           <h3>Two-step login</h3>
           <p id="twoStepLine" class="small"></p>

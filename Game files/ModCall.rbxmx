@@ -73,6 +73,7 @@ local CHAT_LINES = 10 -- at most
 ------------------------------------------------------------------------------
 
 local HttpService = game:GetService("HttpService")
+game:GetService("ServerScriptService"):SetAttribute("AdminBot_ModCall", 1) -- version, shown on the dashboard
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

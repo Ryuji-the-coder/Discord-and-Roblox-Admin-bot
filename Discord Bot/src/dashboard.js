@@ -53,6 +53,7 @@ const FILES = {
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/features.js': ['features.js', 'text/javascript; charset=utf-8'],
   '/personal.js': ['personal.js', 'text/javascript; charset=utf-8'],
+  '/big.js': ['big.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
   '/icon-192.png': ['icon-192.png', 'image/png'],
@@ -210,7 +211,7 @@ async function overview(ctx, account) {
     hosting: { channel: Boolean(ctx.config.announcementChannelId), game: Boolean(ctx.cloud && ctx.cloud.configured && ctx.config.universeId), shiftPing: Boolean(ctx.config.shiftPingRoleId), trainingPing: Boolean(ctx.config.trainingPingRoleId) },
     countdowns: COUNTDOWNS,
     defaultCountdown: DEFAULT_COUNTDOWN,
-    me: account ? { name: account.name, perms: account.perms, owner: Boolean(account.owner), roblox: account.roblox ? account.roblox.name : '', robloxId: account.roblox ? Number(account.roblox.id) : null, robloxUnverified: account.robloxUnverified || '', discordRoblox: account.discordId && ctx.links && ctx.links.get(account.discordId) ? ctx.links.get(account.discordId).name : '', dmTitle: require('./dmTitle').savedTitle(account.name) } : null,
+    me: account ? { name: account.name, perms: account.perms, owner: Boolean(account.owner), viewOnly: Boolean(account.viewOnly), roblox: account.roblox ? account.roblox.name : '', robloxId: account.roblox ? Number(account.roblox.id) : null, robloxUnverified: account.robloxUnverified || '', discordRoblox: account.discordId && ctx.links && ctx.links.get(account.discordId) ? ctx.links.get(account.discordId).name : '', dmTitle: require('./dmTitle').savedTitle(account.name) } : null,
     permissions: PERMISSIONS.map((p) => ({ key: p.key, label: p.label })),
     actionPermission: ACTION_PERMISSION,
     presets: PRESETS,
@@ -1154,6 +1155,9 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
   let allFailures = [];
   const loginTickets = new Map(); // waiting for a two-step code: ticket -> { user, expires, tries }
   // Pages someone can still use before they've turned on a required two-step login.
+  const VIEW_ONLY_OK = new Set(['/api/logout', '/api/mypassword', '/api/prefs', '/api/me', '/api/2fa', '/api/qrlogin/approve', '/api/myavatar', '/api/push', '/api/tour']);
+  const qrLogins = new Map(); // id -> { secret, code, created, device, approvedBy }
+  const QR_MS = 3 * 60_000;
   const TWO_STEP_FREE = new Set(['/api/overview', '/api/2fa', '/api/myroblox', '/api/logout', '/api/logoutothers', '/api/devices', '/api/mypassword', '/api/mysessions', '/api/branding', '/api/push']);
   const needsTwoStep = (secSet, account) => {
     if (ctx.security.hasTwoStep(account.name)) return false;
@@ -1365,7 +1369,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       if (!route.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
 
       // Writes must come from the dashboard page itself (stops other websites sending requests).
-      const pictureUpload = (route === '/api/appicon' || route === '/api/myavatar') && String(req.headers['content-type'] || '') === 'application/octet-stream';
+      const pictureUpload = (route === '/api/appicon' || route === '/api/myavatar' || route === '/api/botupdate' || route === '/api/evidence') && String(req.headers['content-type'] || '') === 'application/octet-stream';
       if ((req.method === 'POST' || req.method === 'DELETE') && (req.headers['x-dashboard'] !== '1' || (!pictureUpload && req.method === 'POST' && !String(req.headers['content-type'] || '').startsWith('application/json')))) {
         return send(res, 403, { error: 'Forbidden' });
       }
@@ -1380,6 +1384,35 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         return send(res, 200, fs.readFileSync(photoFile), { 'Content-Type': type, 'Cache-Control': 'max-age=600' });
       }
 
+      // Log in on this device by scanning a code with a phone that's already logged in
+      if (route === '/api/qrlogin/start' && req.method === 'POST') {
+        const now = Date.now();
+        for (const [k, v] of qrLogins) if (now - v.created > QR_MS) qrLogins.delete(k);
+        if (qrLogins.size > 30) return send(res, 429, { error: 'Too many waiting. Try again in a few minutes.' });
+        const id = crypto.randomBytes(9).toString('base64url');
+        const secret = crypto.randomBytes(24).toString('hex');
+        const code = String(crypto.randomInt(100, 1000)) + '-' + String(crypto.randomInt(100, 1000));
+        qrLogins.set(id, { secret, code, created: now, device: deviceOf(req).label, approvedBy: null });
+        return send(res, 200, { id, secret, code, expiresIn: QR_MS / 1000 });
+      }
+      if (route === '/api/qrlogin/qr' && req.method === 'GET') {
+        // The picture of a phone-login link. Only links back to this dashboard are drawn.
+        const text = String(url.searchParams.get('text') || '').slice(0, 200);
+        if (!/^https?:\/\/[^\s/]+\/#approve=[\w-]{6,30}$/.test(text)) return send(res, 400, { error: 'Bad code.' });
+        const png = await require('qrcode').toBuffer(text, { width: 220, margin: 1 });
+        return send(res, 200, png, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+      }
+      if (route === '/api/qrlogin/poll' && req.method === 'POST') {
+        const body = await readJson(req);
+        const q = qrLogins.get(str(body.id, 30));
+        if (!q || q.secret !== str(body.secret, 60) || Date.now() - q.created > QR_MS) return send(res, 410, { error: 'This code has run out. Make a new one.' });
+        if (!q.approvedBy) return send(res, 200, { waiting: true });
+        qrLogins.delete(str(body.id, 30));
+        const acc = users.get(q.approvedBy);
+        if (!acc || !acc.enabled) return send(res, 403, { error: 'That account is switched off.' });
+        signins.add('in', acc.name, { device: deviceOf(req).label, note: 'Approved from their phone' });
+        return finishLogin(req, res, acc, Date.now());
+      }
       if (route === '/api/login' && req.method === 'POST') {
         const now = Date.now();
         const body = await readJson(req);
@@ -1525,6 +1558,10 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       if (needsTwoStep(secSet, account) && !TWO_STEP_FREE.has(route)) {
         return send(res, 403, { error: 'Turn on two-step login first: go to My account > Two-step login.', need2fa: true });
       }
+      // View-only accounts can look at everything but change nothing (except their own login and look)
+      if (account.viewOnly && (req.method === 'POST' || req.method === 'DELETE') && !VIEW_ONLY_OK.has(route)) {
+        return send(res, 403, { error: "This is a view-only account, so it can't change anything. Ask an admin if you need to." });
+      }
       // Which Discord server the page has picked (admins can switch; everyone else uses the main one).
       const pickedServer = String(req.headers['x-server'] || '');
       const sctx = pickedServer && can(account, 'accounts') && isOurServer(ctx, pickedServer) ? scopeCtx(ctx, pickedServer) : ctx;
@@ -1631,17 +1668,22 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           if (!given) {
             // Temporary password: they must change it when they first log in (runs out after 7 days)
             const temp = makeTempPassword();
-            const made = users.add(target, temp, body.perms, account.name, null, null, { temporary: true, require2fa: body.require2fa === true });
+            const made = users.add(target, temp, body.perms, account.name, null, null, { temporary: true, require2fa: body.require2fa === true, viewOnly: body.viewOnly === true });
             record(account.name, 'Account added', `${made.name} · ${made.perms.length} permissions · temporary password${made.require2fa ? ' · two-step login required' : ''}`);
             return send(res, 200, { ok: true, message: `Account ${made.name} made. Send them their login details now: the temporary password is only shown this once.`, welcome: { name: made.name, password: temp, link: inviteBase(), linkIsLocal: baseIsLocal(), until: made.tempUntil, require2fa: made.require2fa, group: await groupName().catch(() => '') } });
           }
-          const made = users.add(target, given, body.perms, account.name, null, null, { require2fa: body.require2fa === true });
+          const made = users.add(target, given, body.perms, account.name, null, null, { require2fa: body.require2fa === true, viewOnly: body.viewOnly === true });
           message = `Account ${made.name} made with ${made.perms.length} of ${PERMISSIONS.length} permissions${made.require2fa ? ' (two-step login required)' : ''}. Give them the username and password. They link their Roblox account themselves in My account.`;
         } else if (op === 'temppassword') {
           const t = users.setTemporary(target);
           endSessionsOf(t.name, 'Given a new temporary password');
           record(account.name, 'Temporary password made', t.name);
           return send(res, 200, { ok: true, message: `New temporary password made for ${t.name}. They're logged out everywhere. Send them the details now: it's only shown this once.`, welcome: { name: t.name, password: t.password, link: inviteBase(), linkIsLocal: baseIsLocal(), until: t.until, reset: true, require2fa: Boolean((users.get(t.name) || {}).require2fa) && !ctx.security.hasTwoStep(t.name), group: await groupName().catch(() => '') } });
+        } else if (op === 'viewonly') {
+          const changed = users.setViewOnly(target, body.on === true);
+          endSessionsOf(changed.name, 'Access changed');
+          record(account.name, 'View-only account', `${changed.name}: ${changed.viewOnly ? 'view only' : 'normal access'}`);
+          return send(res, 200, { ok: true, message: changed.viewOnly ? `${changed.name} can now only look, not change anything. They've been logged out so it takes effect.` : `${changed.name} has their normal access again.` });
         } else if (op === 'require2fa') {
           const changed = users.setRequire2fa(target, body.on === true);
           message = changed.require2fa
@@ -1963,6 +2005,78 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         return send(res, 200, { ok: true, message: 'Saved. Now remove the old home screen bookmark and add it again to see the new picture.' });
       }
       // Profile pictures (v37): upload your own; shown to everyone logged in
+      if (route === '/api/qrlogin/approve' && req.method === 'POST') {
+        const body = await readJson(req);
+        const wantCode = str(body.code, 10).replace(/\s/g, '');
+        let q = body.id ? qrLogins.get(str(body.id, 30)) : null;
+        if (!q && !body.id && /^\d{3}-?\d{3}$/.test(wantCode)) {
+          const norm = wantCode.replace('-', '');
+          q = [...qrLogins.values()].find((x) => x.code.replace('-', '') === norm && Date.now() - x.created <= QR_MS && !x.approvedBy) || null;
+        }
+        if (!q || Date.now() - q.created > QR_MS) return send(res, 410, { error: 'That login code has run out or is wrong. Make a new one on the other device.' });
+        if (body.look === true) return send(res, 200, { code: q.code, device: q.device });
+        if (q.approvedBy) return send(res, 409, { error: 'That code has already been used.' });
+        if (wantCode.replace('-', '') !== q.code.replace('-', '')) return send(res, 400, { error: "The numbers don't match. Check the other screen." });
+        q.approvedBy = account.name;
+        record(account.name, 'Logged in another device', q.device);
+        return send(res, 200, { ok: true, message: `Logged in on ${q.device}. It opens in a few seconds.` });
+      }
+      // One-tap bot updates: the zip is sent as raw bytes (owner only, with the owner password)
+      if (route === '/api/botupdate' && req.method === 'POST') {
+        if (!account.owner) return send(res, 403, { error: 'Only the owner can update the bot.' });
+        const ops = require('./big/ops');
+        const buf = await new Promise((resolve, reject) => {
+          const chunks = [];
+          let size = 0;
+          req.on('data', (c) => {
+            size += c.length;
+            if (size > 60 * 1024 * 1024) { reject(new UserError('That file is too big for a bot update.')); req.destroy(); } else chunks.push(c);
+          });
+          req.on('end', () => resolve(Buffer.concat(chunks)));
+          req.on('error', reject);
+        });
+        const info = ops.inspectUpdate(buf);
+        const step = String(req.headers['x-update-step'] || 'check');
+        if (step === 'check') {
+          return send(res, 200, { version: info.version, currentVersion: info.currentVersion, dashboardVersion: info.dashboardVersion, files: info.fileCount, needsInstall: info.needsInstall });
+        }
+        if (!users.check(account.name, decodeURIComponent(String(req.headers['x-confirm-password'] || '')))) return send(res, 403, { error: "That password isn't right." });
+        const copy = ops.applyUpdate(info);
+        record(account.name, 'Updated the bot', `${info.currentVersion || '?'} → ${info.version || '?'} (${info.fileCount} files, old version saved as ${copy})`);
+        let note = '';
+        if (info.needsInstall) {
+          const r = await ops.npmInstall();
+          note = r.ok ? ' New packages were installed.' : ` Installing new packages didn't work, so open Terminal in the bot folder and type npm install. (${r.output.slice(-300)})`;
+        }
+        ops.restartSoon(1500);
+        return send(res, 200, { ok: true, message: `Updated to ${info.version || 'the new version'}.${note} The bot is restarting: this page reconnects in about 20 seconds.` });
+      }
+      // Evidence pictures for a player's record
+      if (route === '/api/evidence' && req.method === 'POST') {
+        if (!can(account, 'strikes') && !can(account, 'gameban') && !can(account, 'groupban')) return send(res, 403, { error: "Your dashboard account doesn't have permission to do that. Ask an admin." });
+        const buf = await new Promise((resolve, reject) => {
+          const chunks = [];
+          let size = 0;
+          req.on('data', (c) => {
+            size += c.length;
+            if (size > 8 * 1024 * 1024) { reject(new UserError('That picture is over 8 MB.')); req.destroy(); } else chunks.push(c);
+          });
+          req.on('end', () => resolve(Buffer.concat(chunks)));
+          req.on('error', reject);
+        });
+        const userId = String(req.headers['x-user-id'] || '');
+        const note = decodeURIComponent(String(req.headers['x-note'] || '')).slice(0, 300);
+        const name = decodeURIComponent(String(req.headers['x-user-name'] || '')).slice(0, 20);
+        require('./big/features').saveEvidence(ctx, userId, name, buf, { note, by: account.name });
+        record(account.name, 'Added evidence', `@${name || userId}${note ? `: ${note}` : ''}`);
+        return send(res, 200, { ok: true, message: 'Picture saved to their record.' });
+      }
+      if (route.startsWith('/api/evidence/') && req.method === 'GET') {
+        if (!can(account, 'lists') && !can(account, 'strikes') && !can(account, 'gameban')) return send(res, 403, { error: 'Not allowed.' });
+        const f = require('./big/features').evidenceFile(ctx, decodeURIComponent(route.slice(14)));
+        if (!f) return send(res, 404, { error: 'Not found' });
+        return send(res, 200, fs.readFileSync(f.file), { 'Content-Type': f.type, 'Cache-Control': 'private, max-age=86400' });
+      }
       if (route === '/api/myavatar' && req.method === 'POST') {
         const av = require('./dash/avatars');
         const buf = await new Promise((resolve, reject) => {

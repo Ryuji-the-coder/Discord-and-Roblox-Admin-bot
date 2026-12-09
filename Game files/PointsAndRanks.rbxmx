@@ -81,6 +81,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
+ServerScriptService:SetAttribute("AdminBot_PointsAndRanks", 3) -- version, shown on the dashboard
 local function findInServerScripts(name, timeout)
 	-- looks inside folders too (e.g. ServerScriptService > General > CafeTillSystem)
 	local waited = 0
@@ -100,6 +101,35 @@ local CHECK_SECONDS = 30
 local SAVE_SECONDS = 60
 
 local pointsStore = DataStoreService:GetDataStore(POINTS_STORE)
+
+-- Settings saved on the dashboard (Rank Shop, seasons). Must match the Discord bot.
+local CONFIG_STORE = "AdminBot_GameConfig"
+local LEADERBOARD_STORE = "AdminBot_Leaderboard_v1"
+local SEASON_STORE = "AdminBot_SeasonPoints_v1"
+local configStore, leaderboardStore, seasonStore
+pcall(function()
+	configStore = DataStoreService:GetDataStore(CONFIG_STORE)
+	leaderboardStore = DataStoreService:GetDataStore(LEADERBOARD_STORE)
+	seasonStore = DataStoreService:GetDataStore(SEASON_STORE)
+end)
+local function readConfig(key)
+	if not configStore then
+		return nil
+	end
+	local ok, value = pcall(function()
+		return configStore:GetAsync(key)
+	end)
+	if not ok or value == nil then
+		return nil
+	end
+	if type(value) == "string" then
+		local decoded, result = pcall(function()
+			return HttpService:JSONDecode(value)
+		end)
+		value = decoded and result or nil
+	end
+	return type(value) == "table" and value or nil
+end
 -- Points the Discord bot gives (e.g. for working a shift) wait here until the player is in the cafe.
 local GIFT_STORE = "CafePointGifts_v1" -- must match the Discord bot
 local giftStore = DataStoreService:GetDataStore(GIFT_STORE)
@@ -136,28 +166,31 @@ end
 
 local pendingNames = {} -- lines that used a rank name: filled in once the group's ranks are known
 local skipped = 0
-for key, reward in pairs(RANK_REWARDS) do
-	local rank, cost = readReward(key, reward)
-	local where = "RANK_REWARDS line " .. tostring(key)
-	if rank == 0 and (cost == 0 or cost == nil) then
-		-- the empty example lines: ignore quietly
-	elseif type(cost) ~= "number" or cost < 0 then
-		skipped = skipped + 1
-		warn("[PointsAndRanks] " .. where .. ": the Cost isn't a number, so it was skipped. Write it like { Rank = 10, Cost = 50 }.")
-	elseif type(rank) == "number" then
-		if rank >= 1 and rank <= 254 then
-			table.insert(rewards, { rank = math.floor(rank), cost = math.floor(cost), name = "Rank " .. tostring(math.floor(rank)) })
+local function parseRewardList(list, label)
+	for key, reward in pairs(list) do
+		local rank, cost = readReward(key, reward)
+		local where = label .. " line " .. tostring(key)
+		if rank == 0 and (cost == 0 or cost == nil) then
+			-- the empty example lines: ignore quietly
+		elseif type(cost) ~= "number" or cost < 0 then
+			skipped = skipped + 1
+			warn("[PointsAndRanks] " .. where .. ": the Cost isn't a number, so it was skipped. Write it like { Rank = 10, Cost = 50 }.")
+		elseif type(rank) == "number" then
+			if rank >= 1 and rank <= 254 then
+				table.insert(rewards, { rank = math.floor(rank), cost = math.floor(cost), name = "Rank " .. tostring(math.floor(rank)) })
+			else
+				skipped = skipped + 1
+				warn("[PointsAndRanks] " .. where .. ": rank " .. tostring(rank) .. " can't be bought (use a rank number from 1 to 254). Skipped.")
+			end
+		elseif type(rank) == "string" and rank ~= "" then
+			table.insert(pendingNames, { name = rank, cost = math.floor(cost), where = where })
 		else
 			skipped = skipped + 1
-			warn("[PointsAndRanks] " .. where .. ": rank " .. tostring(rank) .. " can't be bought (use a rank number from 1 to 254). Skipped.")
+			warn("[PointsAndRanks] " .. where .. ": no Rank given, so it was skipped. Write it like { Rank = 10, Cost = 50 }.")
 		end
-	elseif type(rank) == "string" and rank ~= "" then
-		table.insert(pendingNames, { name = rank, cost = math.floor(cost), where = where })
-	else
-		skipped = skipped + 1
-		warn("[PointsAndRanks] " .. where .. ": no Rank given, so it was skipped. Write it like { Rank = 10, Cost = 50 }.")
 	end
 end
+parseRewardList(RANK_REWARDS, "RANK_REWARDS")
 
 local function sortRewards()
 	table.sort(rewards, function(a, b)
@@ -247,6 +280,7 @@ end)
 -- Player data -------------------------------------------------------------------------------
 
 local data = {} -- [player] = { points, loaded, dirty, rank, pending, lastAward, busy, message }
+local earned -- counts points earned this season (set further down)
 
 local function rewardFor(rank)
 	for _, reward in ipairs(rewards) do
@@ -415,8 +449,8 @@ local function collectGifts(player)
 					gift = decoded and result or nil
 				end
 				local amount = type(gift) == "table" and tonumber(gift.amount)
-				if amount and amount > 0 and amount <= 10000 then
-					total = total + math.floor(amount)
+				if amount and amount ~= 0 and math.abs(amount) <= 10000 then
+					total = total + (amount > 0 and math.floor(amount) or -math.floor(-amount))
 					if type(gift.reason) == "string" then
 						why = string.sub(gift.reason, 1, 80)
 					end
@@ -425,10 +459,13 @@ local function collectGifts(player)
 		end
 	end
 	d.collecting = false
-	if total > 0 and data[player] == d then
-		setPoints(player, d.points + total)
+	if total ~= 0 and data[player] == d then
+		setPoints(player, d.points + total) -- never below 0
+		if total > 0 and earned then
+			earned(player, total)
+		end
 		savePoints(player)
-		notify(player, "+" .. tostring(total) .. " " .. POINTS_NAME, why or "From the staff team")
+		notify(player, (total > 0 and "+" or "") .. tostring(total) .. " " .. POINTS_NAME, why or "From the staff team")
 		sendState(player)
 	end
 end
@@ -589,6 +626,7 @@ local function award(player, amount, why)
 		why = why .. " (" .. (boost.label ~= "" and boost.label or ("x" .. tostring(x) .. " boost")) .. ")"
 	end
 	setPoints(player, d.points + amount)
+	earned(player, amount)
 	notify(player, "+" .. tostring(amount) .. " " .. POINTS_NAME, why)
 	sendState(player)
 end
@@ -790,6 +828,173 @@ task.spawn(function()
 		end
 	end
 end)
+
+-- Seasons and the points leaderboard (dashboard: Game editors) -----------------------------------
+-- Counts points earned since the season started, per player, and keeps a top 100 list
+-- the dashboard reads. Spending points doesn't lower it.
+
+local season = { id = nil, name = "" }
+local seasonData = {} -- [player] = { s = seasonId, p = earned, dirty }
+
+local function loadSeason(player)
+	if not seasonStore or not season.id then
+		return
+	end
+	local ok, saved = pcall(function()
+		return seasonStore:GetAsync(tostring(player.UserId))
+	end)
+	local rec = { s = season.id, p = 0, dirty = false }
+	if ok and type(saved) == "table" and saved.s == season.id then
+		rec.p = tonumber(saved.p) or 0
+	end
+	if player.Parent ~= nil then
+		seasonData[player] = rec
+	end
+end
+
+earned = function(player, amount)
+	local rec = seasonData[player]
+	if rec and amount > 0 then
+		rec.p = rec.p + amount
+		rec.dirty = true
+	end
+end
+
+local function saveSeason(player)
+	local rec = seasonData[player]
+	if not seasonStore or not rec or not rec.dirty then
+		return
+	end
+	local ok = pcall(function()
+		seasonStore:SetAsync(tostring(player.UserId), { s = rec.s, p = rec.p })
+	end)
+	if ok then
+		rec.dirty = false
+	end
+end
+
+local function pushLeaderboard()
+	if not leaderboardStore or not season.id then
+		return
+	end
+	local mine = {}
+	for player, rec in pairs(seasonData) do
+		if rec.s == season.id and rec.p > 0 and player.Parent ~= nil then
+			table.insert(mine, { id = player.UserId, name = player.Name, points = rec.p })
+		end
+	end
+	if #mine == 0 then
+		return
+	end
+	pcall(function()
+		leaderboardStore:UpdateAsync("top", function(old)
+			if type(old) == "string" then
+				local ok, decoded = pcall(function()
+					return HttpService:JSONDecode(old)
+				end)
+				old = ok and decoded or nil
+			end
+			local list = {}
+			if type(old) == "table" and old.seasonId == season.id and type(old.top) == "table" then
+				for _, e in ipairs(old.top) do
+					list[tostring(e.id)] = e
+				end
+			end
+			for _, e in ipairs(mine) do
+				local was = list[tostring(e.id)]
+				if not was or (tonumber(was.points) or 0) < e.points then
+					list[tostring(e.id)] = e
+				end
+			end
+			local top = {}
+			for _, e in pairs(list) do
+				table.insert(top, e)
+			end
+			table.sort(top, function(a, b)
+				return (tonumber(a.points) or 0) > (tonumber(b.points) or 0)
+			end)
+			while #top > 100 do
+				table.remove(top)
+			end
+			return { seasonId = season.id, top = top }
+		end)
+	end)
+end
+
+Players.PlayerAdded:Connect(loadSeason)
+Players.PlayerRemoving:Connect(function(player)
+	saveSeason(player)
+	seasonData[player] = nil
+end)
+game:BindToClose(function()
+	for player in pairs(seasonData) do
+		saveSeason(player)
+	end
+	pushLeaderboard()
+end)
+
+-- Rank Shop set on the dashboard: replaces RANK_REWARDS while it's set.
+local lastShop = nil
+local function applyShopConfig()
+	local cfg = readConfig("rankshop")
+	local list = cfg and type(cfg.Rewards) == "table" and #cfg.Rewards > 0 and cfg.Rewards or nil
+	local key = list and HttpService:JSONEncode(list) or "script"
+	if key == lastShop then
+		return
+	end
+	local first = lastShop == nil
+	lastShop = key
+	if first and not list then
+		return -- nothing set on the dashboard: keep this script's list
+	end
+	rewards = {}
+	pendingNames = {}
+	skipped = 0
+	parseRewardList(list or RANK_REWARDS, list and "Dashboard Rank Shop" or "RANK_REWARDS")
+	sortRewards()
+	loadRankNames()
+	if refreshAll then
+		refreshAll()
+	end
+	print("[PointsAndRanks] Rank Shop " .. (list and "set from the dashboard" or "back to RANK_REWARDS") .. ": " .. #rewards .. " rank(s).")
+end
+
+local function applySeasonConfig()
+	local cfg = readConfig("season")
+	local id = cfg and type(cfg.Id) == "string" and cfg.Id or nil
+	if id == season.id then
+		return
+	end
+	season.id = id
+	season.name = cfg and tostring(cfg.Name or "") or ""
+	for player in pairs(seasonData) do
+		saveSeason(player)
+	end
+	seasonData = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(loadSeason, player)
+	end
+end
+
+task.spawn(function()
+	while not groupRanksLoaded do
+		task.wait(1)
+	end
+	local tick = 0
+	while true do
+		pcall(applyShopConfig)
+		pcall(applySeasonConfig)
+		if tick % 2 == 1 then
+			pushLeaderboard()
+			for player in pairs(seasonData) do
+				saveSeason(player)
+			end
+		end
+		tick = tick + 1
+		task.wait(60)
+	end
+end)
+
 ]]></ProtectedString>
 		</Properties>
 		<Item class="LocalScript" referent="RBXPOINTSRANKS0000000000000000000002">

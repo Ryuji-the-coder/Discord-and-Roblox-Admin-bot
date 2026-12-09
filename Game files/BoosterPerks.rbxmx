@@ -23,6 +23,7 @@ local CHECK_EVERY = 120                       -- seconds between checks of the l
 ------------------------------------------------------------------ END OF SETTINGS
 
 local Players = game:GetService("Players")
+game:GetService("ServerScriptService"):SetAttribute("AdminBot_BoosterPerks", 1) -- version, shown on the dashboard
 local DataStoreService = game:GetService("DataStoreService")
 local RunService = game:GetService("RunService")
 

@@ -1,0 +1,431 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="Script" referent="RBXCAFESTATS0000000000000000000000000001">
+		<Properties>
+			<string name="Name">CafeStats</string>
+			<bool name="Disabled">false</bool>
+			<token name="RunContext">0</token>
+			<ProtectedString name="Source"><![CDATA[--[[
+	CafeStats (server script)
+	Put it in ServerScriptService of your cafe game, next to your till (CafeTillSystem).
+	Keep its child script "CafeStatsClient" inside it.
+
+	For the dashboard's Cafe page and the daily report:
+	  * counts orders, per hour and per staff member
+	  * after an order is finished, asks the customer to rate it (1 to 5 stars)
+	  * shows the dashboard's menu to your own scripts (ReplicatedStorage > CafeMenu)
+	Nothing to fill in. The settings below are optional.
+]]
+
+-- SETTINGS ------------------------------------------------------------------
+local TILL_SCRIPT_NAME = "CafeTillSystem" -- your till script (it can be inside a folder)
+local ASK_FOR_RATINGS = true -- false = no "Rate your order" pop-up
+local RATING_COOLDOWN_MINUTES = 15 -- ask each customer at most once in this time
+------------------------------------------------------------------------------
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+ServerScriptService:SetAttribute("AdminBot_CafeStats", 1) -- version, shown on the dashboard
+
+local STATS_STORE = "AdminBot_CafeStats_v1" -- must match the Discord bot
+local IS_STUDIO = RunService:IsStudio()
+local statsStore = nil
+pcall(function()
+	statsStore = DataStoreService:GetDataStore(STATS_STORE)
+end)
+
+local clientTemplate = script:WaitForChild("CafeStatsClient")
+local remote = Instance.new("RemoteEvent")
+remote.Name = "CafeStatsEvent"
+remote.Parent = ReplicatedStorage
+
+local function findInServerScripts(name, timeout)
+	local waited = 0
+	repeat
+		local found = ServerScriptService:FindFirstChild(name, true)
+		if found then
+			return found
+		end
+		task.wait(1)
+		waited = waited + 1
+	until waited >= timeout
+	return nil
+end
+
+-- What this server has counted since its last save
+local function emptyDelta()
+	local hours = {}
+	for i = 1, 24 do
+		hours[i] = 0
+	end
+	return { orders = 0, hours = hours, staff = {}, stars = { 0, 0, 0, 0, 0 } }
+end
+local delta = emptyDelta()
+local deltaDay = os.date("!%Y-%m-%d")
+
+local function utcHour()
+	return tonumber(os.date("!%H")) or 0
+end
+
+-- Rating pop-up -----------------------------------------------------------------
+local asked = {} -- [UserId] = { at = os.clock(), open = true }
+local lastAsked = {} -- [UserId] = os.clock()
+
+local function askToRate(customer)
+	if not ASK_FOR_RATINGS or typeof(customer) ~= "Instance" or not customer:IsA("Player") or customer.Parent == nil then
+		return
+	end
+	local now = os.clock()
+	local last = lastAsked[customer.UserId]
+	if last and now - last < RATING_COOLDOWN_MINUTES * 60 then
+		return
+	end
+	lastAsked[customer.UserId] = now
+	asked[customer.UserId] = { at = now }
+	remote:FireClient(customer, "ask")
+end
+
+remote.OnServerEvent:Connect(function(player, action, stars)
+	if action ~= "rate" then
+		return
+	end
+	local a = asked[player.UserId]
+	asked[player.UserId] = nil
+	if not a or os.clock() - a.at > 120 then
+		return -- only an answer to our own question, within 2 minutes
+	end
+	stars = tonumber(stars)
+	if not stars or stars ~= math.floor(stars) or stars < 1 or stars > 5 then
+		return
+	end
+	delta.stars[stars] = delta.stars[stars] + 1
+end)
+
+-- Till events -------------------------------------------------------------------
+task.spawn(function()
+	local till = findInServerScripts(TILL_SCRIPT_NAME, 30)
+	if not till then
+		warn("[CafeStats] Couldn't find \"" .. TILL_SCRIPT_NAME .. "\" in ServerScriptService (or any folder in it), so orders aren't counted. Check TILL_SCRIPT_NAME.")
+		return
+	end
+	local paid = till:WaitForChild("OrderPaid", 10)
+	local completed = till:WaitForChild("OrderCompleted", 10)
+	if paid then
+		paid.Event:Connect(function(order, cashier, customer)
+			if order == nil then
+				return
+			end
+			delta.orders = delta.orders + 1
+			local h = utcHour() + 1
+			delta.hours[h] = delta.hours[h] + 1
+			if typeof(cashier) == "Instance" and cashier:IsA("Player") and cashier ~= customer then
+				delta.staff[cashier.Name] = (delta.staff[cashier.Name] or 0) + 1
+			end
+		end)
+	else
+		warn("[CafeStats] Your till has no OrderPaid event, so orders aren't counted.")
+	end
+	if completed then
+		completed.Event:Connect(function(order, cook, customer)
+			if customer ~= cook then
+				askToRate(customer)
+			end
+		end)
+	end
+	print("[CafeStats] Counting orders" .. (ASK_FOR_RATINGS and " and asking customers to rate them." or "."))
+end)
+
+-- Saving --------------------------------------------------------------------------
+local function save()
+	local d = delta
+	local day = deltaDay
+	if d.orders == 0 and d.stars[1] + d.stars[2] + d.stars[3] + d.stars[4] + d.stars[5] == 0 then
+		delta = emptyDelta()
+		deltaDay = os.date("!%Y-%m-%d")
+		return
+	end
+	delta = emptyDelta()
+	deltaDay = os.date("!%Y-%m-%d")
+	if not statsStore then
+		return
+	end
+	local ok, problem = pcall(function()
+		statsStore:UpdateAsync(day, function(old)
+			if type(old) ~= "table" then
+				old = {}
+			end
+			local hours = type(old.hours) == "table" and old.hours or {}
+			for i = 1, 24 do
+				hours[i] = (tonumber(hours[i]) or 0) + d.hours[i]
+			end
+			local staff = type(old.staff) == "table" and old.staff or {}
+			local count = 0
+			for _ in pairs(staff) do
+				count = count + 1
+			end
+			for name, n in pairs(d.staff) do
+				if staff[name] or count < 200 then
+					if not staff[name] then
+						count = count + 1
+					end
+					staff[name] = (tonumber(staff[name]) or 0) + n
+				end
+			end
+			local stars = type(old.stars) == "table" and old.stars or {}
+			for i = 1, 5 do
+				stars[i] = (tonumber(stars[i]) or 0) + d.stars[i]
+			end
+			return { orders = (tonumber(old.orders) or 0) + d.orders, hours = hours, staff = staff, stars = stars }
+		end)
+	end)
+	if not ok then
+		warn("[CafeStats] Couldn't save the order numbers (" .. tostring(problem) .. ")." .. (IS_STUDIO and " In Studio, turn on Enable Studio Access to API Services." or ""))
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		save()
+	end
+end)
+game:BindToClose(save)
+
+-- Pop-up script for each player ----------------------------------------------------
+local function giveClient(player)
+	local playerGui = player:WaitForChild("PlayerGui", 30)
+	if not playerGui or playerGui:FindFirstChild("CafeStatsGui") then
+		return
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "CafeStatsGui"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 45
+	local client = clientTemplate:Clone()
+	client.Parent = gui
+	gui.Parent = playerGui
+end
+Players.PlayerAdded:Connect(giveClient)
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(giveClient, player)
+end
+Players.PlayerRemoving:Connect(function(player)
+	asked[player.UserId] = nil
+end)
+
+-- Menu set on the dashboard (Game editors > Menu) -------------------------------------------
+-- Saved by the bot in the "AdminBot_GameConfig" data store. Also shown to your own scripts as
+-- ReplicatedStorage > CafeMenu: one StringValue per item (Value = name), with Price and
+-- Category attributes.
+local MENU_CONFIG_STORE = "AdminBot_GameConfig" -- must match the Discord bot
+local function readMenuConfig()
+	local okStore, store = pcall(function()
+		return DataStoreService:GetDataStore(MENU_CONFIG_STORE)
+	end)
+	if not okStore then
+		return nil
+	end
+	local ok, value = pcall(function()
+		return store:GetAsync("menu")
+	end)
+	if not ok or value == nil then
+		return nil
+	end
+	if type(value) == "string" then
+		local decoded, result = pcall(function()
+			return game:GetService("HttpService"):JSONDecode(value)
+		end)
+		value = decoded and result or nil
+	end
+	if type(value) ~= "table" or type(value.Items) ~= "table" then
+		return nil
+	end
+	local items = {}
+	for _, item in ipairs(value.Items) do
+		if type(item) == "table" and type(item.Name) == "string" and item.Name ~= "" then
+			table.insert(items, { name = string.sub(item.Name, 1, 40), price = tonumber(item.Price), category = type(item.Category) == "string" and item.Category or "" })
+		end
+	end
+	return items
+end
+
+local function showMenu(items)
+	local folder = ReplicatedStorage:FindFirstChild("CafeMenu")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "CafeMenu"
+		folder.Parent = ReplicatedStorage
+	end
+	folder:ClearAllChildren()
+	for i, item in ipairs(items) do
+		local v = Instance.new("StringValue")
+		v.Name = string.format("%02d", i)
+		v.Value = item.name
+		if item.price then
+			v:SetAttribute("Price", item.price)
+		end
+		v:SetAttribute("Category", item.category)
+		v.Parent = folder
+	end
+end
+
+task.spawn(function()
+	while true do
+		local items = readMenuConfig()
+		if items and #items > 0 then
+			showMenu(items)
+		end
+		task.wait(120)
+	end
+end)
+]]></ProtectedString>
+		</Properties>
+		<Item class="LocalScript" referent="RBXCAFESTATS0000000000000000000000000002">
+			<Properties>
+				<string name="Name">CafeStatsClient</string>
+				<bool name="Disabled">false</bool>
+				<ProtectedString name="Source"><![CDATA[--[[
+	CafeStatsClient: the "Rate your order" pop-up. Leave it inside CafeStats.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local gui = script.Parent
+local remote = ReplicatedStorage:WaitForChild("CafeStatsEvent")
+
+local DARK = Color3.fromRGB(34, 29, 49)
+local LIGHT = Color3.fromRGB(241, 238, 252)
+local GOLD = Color3.fromRGB(255, 196, 61)
+local DIM = Color3.fromRGB(90, 84, 110)
+
+local frame = Instance.new("Frame")
+frame.Name = "RateFrame"
+frame.AnchorPoint = Vector2.new(0.5, 1)
+frame.Position = UDim2.new(0.5, 0, 1, -24)
+frame.Size = UDim2.new(0, 300, 0, 112)
+frame.BackgroundColor3 = DARK
+frame.BackgroundTransparency = 0.05
+frame.Visible = false
+frame.Parent = gui
+local c = Instance.new("UICorner")
+c.CornerRadius = UDim.new(0, 12)
+c.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.BackgroundTransparency = 1
+title.Position = UDim2.new(0, 12, 0, 8)
+title.Size = UDim2.new(1, -44, 0, 24)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 17
+title.TextColor3 = LIGHT
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Text = "How was your order?"
+title.Parent = frame
+
+local close = Instance.new("TextButton")
+close.Name = "Close"
+close.BackgroundTransparency = 1
+close.Position = UDim2.new(1, -36, 0, 6)
+close.Size = UDim2.new(0, 28, 0, 28)
+close.Font = Enum.Font.GothamBold
+close.TextSize = 18
+close.TextColor3 = LIGHT
+close.Text = "X"
+close.Parent = frame
+
+local row = Instance.new("Frame")
+row.BackgroundTransparency = 1
+row.Position = UDim2.new(0, 12, 0, 40)
+row.Size = UDim2.new(1, -24, 0, 48)
+row.Parent = frame
+local layout = Instance.new("UIListLayout")
+layout.FillDirection = Enum.FillDirection.Horizontal
+layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+layout.Padding = UDim.new(0, 6)
+layout.Parent = row
+
+local thanks = Instance.new("TextLabel")
+thanks.BackgroundTransparency = 1
+thanks.Position = UDim2.new(0, 12, 0, 88)
+thanks.Size = UDim2.new(1, -24, 0, 18)
+thanks.Font = Enum.Font.Gotham
+thanks.TextSize = 13
+thanks.TextColor3 = LIGHT
+thanks.Text = ""
+thanks.Parent = frame
+
+local stars = {}
+local answered = false
+local hideToken = 0
+
+local function paint(n)
+	for i, b in ipairs(stars) do
+		b.TextColor3 = i <= n and GOLD or DIM
+	end
+end
+
+local function hide(after)
+	hideToken = hideToken + 1
+	local mine = hideToken
+	task.delay(after or 0, function()
+		if mine == hideToken then
+			frame.Visible = false
+		end
+	end)
+end
+
+for i = 1, 5 do
+	local b = Instance.new("TextButton")
+	b.Name = "Star" .. i
+	b.BackgroundTransparency = 1
+	b.Size = UDim2.new(0, 46, 0, 46)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 36
+	b.Text = "*"
+	b.TextColor3 = DIM
+	b.Parent = row
+	stars[i] = b
+	b.MouseEnter:Connect(function()
+		if not answered then
+			paint(i)
+		end
+	end)
+	b.MouseLeave:Connect(function()
+		if not answered then
+			paint(0)
+		end
+	end)
+	b.Activated:Connect(function()
+		if answered then
+			return
+		end
+		answered = true
+		paint(i)
+		remote:FireServer("rate", i)
+		thanks.Text = "Thanks for rating!"
+		hide(2)
+	end)
+end
+
+close.Activated:Connect(function()
+	answered = true
+	hide(0)
+end)
+
+remote.OnClientEvent:Connect(function(action)
+	if action ~= "ask" then
+		return
+	end
+	answered = false
+	paint(0)
+	thanks.Text = "Tap a star"
+	frame.Visible = true
+	hide(45) -- goes away by itself if they ignore it
+end)
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>

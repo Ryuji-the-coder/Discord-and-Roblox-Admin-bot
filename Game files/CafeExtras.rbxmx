@@ -99,6 +99,63 @@ local function findInServerScripts(name, timeout)
 end
 local Workspace = game:GetService("Workspace")
 local TextService = game:GetService("TextService")
+ServerScriptService:SetAttribute("AdminBot_CafeExtras", 2) -- version, shown on the dashboard
+
+-- Menu set on the dashboard (Game editors > Menu) -------------------------------------------
+-- Saved by the bot in the "AdminBot_GameConfig" data store. Also shown to your own scripts as
+-- ReplicatedStorage > CafeMenu: one StringValue per item (Value = name), with Price and
+-- Category attributes.
+local MENU_CONFIG_STORE = "AdminBot_GameConfig" -- must match the Discord bot
+local function readMenuConfig()
+	local okStore, store = pcall(function()
+		return DataStoreService:GetDataStore(MENU_CONFIG_STORE)
+	end)
+	if not okStore then
+		return nil
+	end
+	local ok, value = pcall(function()
+		return store:GetAsync("menu")
+	end)
+	if not ok or value == nil then
+		return nil
+	end
+	if type(value) == "string" then
+		local decoded, result = pcall(function()
+			return game:GetService("HttpService"):JSONDecode(value)
+		end)
+		value = decoded and result or nil
+	end
+	if type(value) ~= "table" or type(value.Items) ~= "table" then
+		return nil
+	end
+	local items = {}
+	for _, item in ipairs(value.Items) do
+		if type(item) == "table" and type(item.Name) == "string" and item.Name ~= "" then
+			table.insert(items, { name = string.sub(item.Name, 1, 40), price = tonumber(item.Price), category = type(item.Category) == "string" and item.Category or "" })
+		end
+	end
+	return items
+end
+
+local function showMenu(items)
+	local folder = ReplicatedStorage:FindFirstChild("CafeMenu")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "CafeMenu"
+		folder.Parent = ReplicatedStorage
+	end
+	folder:ClearAllChildren()
+	for i, item in ipairs(items) do
+		local v = Instance.new("StringValue")
+		v.Name = string.format("%02d", i)
+		v.Value = item.name
+		if item.price then
+			v:SetAttribute("Price", item.price)
+		end
+		v:SetAttribute("Category", item.category)
+		v.Parent = folder
+	end
+end
 
 local IS_STUDIO = RunService:IsStudio()
 local liveStore = DataStoreService:GetDataStore(LIVE_STORE)
@@ -788,6 +845,26 @@ end)
 if IS_STUDIO then
 	print("[CafeExtras] Running. Saving only works in Studio if 'Enable Studio Access to API Services' is on.")
 end
+
+-- The practice till uses the dashboard's menu when one is set.
+task.spawn(function()
+	local scriptMenu = PRACTICE_MENU
+	while true do
+		local items = readMenuConfig()
+		if items and #items > 0 then
+			local names = {}
+			for _, item in ipairs(items) do
+				table.insert(names, item.name)
+			end
+			PRACTICE_MENU = names
+			showMenu(items)
+		else
+			PRACTICE_MENU = scriptMenu
+		end
+		task.wait(120)
+	end
+end)
+
 ]]></ProtectedString>
 		</Properties>
 		<Item class="LocalScript" referent="RBXCAFEEXTRAS0000000000000000000000002">

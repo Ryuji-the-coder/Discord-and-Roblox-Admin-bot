@@ -393,6 +393,7 @@ end)
 -- saves its player list under its own server ID. The list is removed when the
 -- server closes. Lists from servers that crashed are tidied up after an hour.
 
+game:GetService("ServerScriptService"):SetAttribute("AdminBot_GameModeration", 3) -- version, shown on the dashboard
 local LIVE_STORE_NAME = "LiveServers_v1" -- must match the Discord bot
 local LIVE_EVERY = 30
 local serverStarted = os.time()
@@ -433,8 +434,17 @@ local function saveLive()
 		return
 	end
 	saving = true
+	-- which of the bot's scripts this server runs (each one sets an "AdminBot_<name>" attribute)
+	local scripts = {}
+	for name, value in pairs(game:GetService("ServerScriptService"):GetAttributes()) do
+		local short = string.match(name, "^AdminBot_(%a+)$")
+		if short and type(value) == "number" then
+			scripts[short] = value
+		end
+	end
 	local data = {
-		v = 1,
+		v = 2,
+		scripts = scripts,
 		jobId = game.JobId,
 		placeId = game.PlaceId,
 		private = game.PrivateServerId ~= "",

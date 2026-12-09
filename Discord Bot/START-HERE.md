@@ -741,6 +741,86 @@ Nothing to set up. The health alerts (Add-ons > **Health alerts**) now tell apar
 * **Your cookie or API key is broken** (deleted, expired or missing a permission): you're told straight away with **⚠️ … has stopped working** and how to fix it. Same as before.
 * **Roblox itself is down** (Roblox errors like "Exception was thrown by handler", or the bot can't reach Roblox): the bot waits. If it fixes itself within 30 minutes, which it usually does, you get **no message**. If it lasts longer, you get one **⏳ Roblox is having problems** message, and **✅ Roblox is working again** when it's back. There's nothing for you to fix.
 
+## Step 27: The big update (v42)
+
+Everything here starts switched off or only shows on the dashboard. Nothing changes for members until you use it.
+
+### System page (owner only): fewer trips to the Mac Mini
+
+On the dashboard, click **System** (under Admin).
+
+* **What's broken?** Click **Check now**. Every ❌ says how to fix it.
+* **Restart the bot:** the button next to it. The page reconnects by itself.
+* **Update the bot (from now on):**
+  1. Download the new bot zip (on your phone or computer).
+  2. **System** > **Update the bot** > tap the file box and pick the zip.
+  3. Check the version it shows, then tap **Install and restart** and type your password.
+  4. The page reconnects in about 20 seconds. Your settings.txt and data are never touched.
+  5. Something wrong? Pick the older version under **Go back to an older version** > **Go back**.
+* **Settings:** the same as settings.txt. Secret values are never shown: leave them empty to keep them, or type a new one. Type your password and click **Save settings**. If something is wrong, it isn't saved, and you're told why.
+* **Error log:** problems from the bot's log, in plain English. Secrets are hidden.
+* **Storage:** see what's using space, and trim the log, old backups and old ticket copies.
+
+### Cafe page
+
+Click **Cafe** (under Roblox).
+
+* **Orders, busiest hour, ratings and top staff** need the new **CafeStats** game script (see the game files: ServerScriptService, nothing to fill in). After each order, customers get a small "How was your order?" pop-up with 1 to 5 stars.
+* **Players over time** and **Busiest times:** go to **Add-ons** > **Player count history** > switch it **on** > **Save**.
+* **Goals:** type a goal, pick what to count and the target, then **Add goal**.
+* **Order mistakes:** type the staff member, pick what went wrong, then **Log it**.
+* **Daily cafe report:** **Add-ons** > **Daily cafe report** > pick the channel and time > switch it **on** > **Save**.
+
+### Game editors page
+
+Click **Game editors** (under Roblox).
+
+* **Quiz Centre questions** (needs the Quiz editor files, below): one question per line, like `What do you say first? | Welcome! | What? | Go away`. Pick the pass mark and how many questions each attempt has. Click **Save**. New Quiz Centre servers use it. **Go back to the game's own questions** undoes it.
+* **Rank Shop:** one rank per line, like `4 = 200`. Click **Save**. The game picks it up within 2 minutes. Leave it empty and save to go back to the ranks in the script.
+* **Menu:** one item per line, like `Latte | 5 | Drinks`. The practice till uses it (CafeExtras), and your own scripts can read it from ReplicatedStorage > CafeMenu.
+* **Give or take points:** type the username and the points (put a minus in front to take them away, e.g. `-20`). They get it the next time they're in the game. Points never go below 0.
+* **Points leaderboard:** click **Start a new season** to start counting points earned from today. Nobody loses their points.
+* **Game script versions:** click **Check** (with at least one server open) to see which game scripts each game runs, and which are old.
+
+**Quiz editor files (only for the Quiz Centre, only if you want to edit questions on the dashboard):**
+1. Open the Quiz Centre in Studio. In the Explorer, open **ServerScriptService** > **QuizServer**.
+2. Right-click **Config** > **Rename** > type `ConfigBuiltIn`.
+3. Right-click **QuestionBank** > **Rename** > type `QuestionBankBuiltIn`.
+4. Right-click **QuizServer** > **Insert from File…** > pick **QuizEditor.rbxmx** > **Open**. Three scripts appear inside QuizServer: QuizEditorLoader, Config and QuestionBank.
+5. **File** > **Publish to Roblox**.
+
+### Handbook & feedback page
+
+Everyone can see it (under Staff tools).
+
+* **Staff handbook:** admins open **Add or edit a page**, type a title and the text, then **Save page**. Lines starting with `-` become bullet points.
+* **Feedback about a team member:** anyone can send praise, a tip or a concern. Only admins see it, and the person it's about never sees who sent it.
+* **Demotion suggestions** (Promote/demote permission): pick 30 to 90 days > **Show**. Nothing happens unless you press **Demote one rank**.
+
+### Moderation page
+
+* **Needs a look:** repeat offenders and temporary bans ending in the next 3 days.
+* **Ban templates:** add one (name, reason, ban length). On a player's page, tap the template to fill in the reason, message and length, then press the button you want.
+* **Evidence:** on a player's page, under **Evidence**, pick a picture, add a note, then **Add picture**.
+* **Discord word filter:** one word per line > **Save**. It uses Discord's own AutoMod (the bot needs the **Manage Server** permission). Empty the list and save to switch it off.
+* **Mass action (owner):** pick the action, paste up to 50 usernames, give a reason, type your password, then **Do it**.
+* **Moderation alerts:** **Add-ons** > **Moderation alerts** > switch it on to post ban-ending reminders and repeat offender alerts.
+
+### Discord page: embed builder
+
+Pick the channel, fill in the title and text (and colour, pictures, footer, extra boxes). The preview updates as you type. Click **Post it**.
+
+### Staff accounts
+
+* **View only:** tick **View only** when adding an account, or in **Edit access**. They can open every page but can't change anything.
+* **Log in with your phone:** on a computer's login page, tap **Log in with my phone instead**. On your phone (already logged in), go to **My account** > **Log in another device**, type the 6 numbers, then **Log it in**. You can also scan the code with your phone's camera.
+
+### Game files in this update
+
+* **New: CafeStats.rbxmx** (cafe game, ServerScriptService): order numbers, ratings pop-up and the menu.
+* **New: QuizEditor.rbxmx** (Quiz Centre, inside QuizServer: see above).
+* **Updated:** GameModeration (reports script versions), PointsAndRanks (dashboard Rank Shop, taking points, seasons), CafeExtras (dashboard menu). AdminPanel, ModCall, BoosterPerks and GroupOnly only got a version tag, so updating them is optional.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:

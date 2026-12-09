@@ -70,6 +70,8 @@ async function readGame(ctx, universeId, now) {
       updated: Number(value.updated) * 1000,
       max: Number(value.max) || null,
       players: cleanPlayers(value.players),
+      // which of our game scripts this server runs, e.g. { GameModeration: 3, PointsAndRanks: 4 }
+      scripts: value.scripts && typeof value.scripts === 'object' ? Object.fromEntries(Object.entries(value.scripts).filter(([k, v]) => /^[A-Za-z]{2,30}$/.test(k) && Number.isFinite(Number(v))).slice(0, 20).map(([k, v]) => [k, Number(v)])) : null,
     });
   }
   // Busiest first, then the oldest
