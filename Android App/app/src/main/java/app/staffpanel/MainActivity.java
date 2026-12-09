@@ -31,6 +31,7 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -49,7 +50,9 @@ public class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
 
     private WebView web;
+    private SwipeRefreshLayout swipe;
     private ValueCallback<Uri[]> fileCallback;
+    private Uri cameraUri;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -61,7 +64,17 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#14151a"));
-        setContentView(web);
+        // Pull down at the top of a page to reload it
+        swipe = new SwipeRefreshLayout(this);
+        swipe.addView(web);
+        swipe.setColorSchemeColors(Color.parseColor("#e8a33d"));
+        swipe.setProgressBackgroundColorSchemeColor(Color.parseColor("#1d1f26"));
+        swipe.setOnChildScrollUpCallback((parent, child) -> web.getScrollY() > 0);
+        swipe.setOnRefreshListener(() -> {
+            if (onOurPages()) openDashboard();
+            else web.reload();
+        });
+        setContentView(swipe);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -167,6 +180,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            swipe.setRefreshing(false);
             if (url != null && !url.startsWith("file:")) view.evaluateJavascript(HOOKS, null);
             CookieManager.getInstance().flush();
         }
@@ -185,7 +199,27 @@ public class MainActivity extends Activity {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
             try {
-                startActivityForResult(params.createIntent(), PICK_FILE);
+                Intent pick = params.createIntent();
+                Intent chooser = Intent.createChooser(pick, "Choose a picture");
+                // Offer the camera too, for pictures (e.g. evidence)
+                boolean images = false;
+                for (String t : params.getAcceptTypes()) if (t == null || t.isEmpty() || t.startsWith("image")) images = true;
+                cameraUri = null;
+                if (images) {
+                    try {
+                        File dir = new File(getCacheDir(), "camera");
+                        dir.mkdirs();
+                        File photo = new File(dir, "photo-" + System.currentTimeMillis() + ".jpg");
+                        cameraUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", photo);
+                        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                        camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+                        camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+                    } catch (Exception ignored) {
+                        cameraUri = null;
+                    }
+                }
+                startActivityForResult(chooser, PICK_FILE);
             } catch (ActivityNotFoundException e) {
                 fileCallback = null;
                 toast("No app on this phone can pick files.");
@@ -198,8 +232,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == PICK_FILE && fileCallback != null) {
-            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            Uri[] picked = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            if (picked == null && resultCode == RESULT_OK && cameraUri != null) picked = new Uri[] { cameraUri }; // a photo just taken
+            fileCallback.onReceiveValue(picked);
             fileCallback = null;
+            cameraUri = null;
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);

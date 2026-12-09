@@ -17,7 +17,10 @@ The phone needs the **Tailscale** app switched on to reach the dashboard.
 ## Good to know
 
 * **Change the address:** press and hold the app icon > **Change address**.
+* **Log in on a computer with your phone:** on the computer's login page tap **Log in with my phone instead**, then on your phone open **My account > Log in another device** and type the numbers.
 * **Downloads** (like exports) save to the phone's **Downloads** folder.
+* **Pull down** at the top of a page to reload it.
+* **Pictures** (like evidence on a player's page) can come from the camera or your gallery.
 * **Share** buttons open Android's share menu (Gmail, WhatsApp, Messages...).
 * **Notifications:** the dashboard's phone notifications don't work inside the app. Use Discord notifications, or the dashboard in Chrome, for those.
 * **Updating the app:** you only need a new APK if the app itself changes (not the dashboard). Each APK is signed with a new key, so **uninstall the old app first**, then install the new one. You'll just need to log in again.
