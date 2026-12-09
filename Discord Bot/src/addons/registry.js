@@ -920,6 +920,41 @@ const ADDONS = {
     defaults: {},
     fields: [],
   },
+  dailyreport: {
+    shared: true,
+    title: 'Daily cafe report',
+    about: 'Every morning, posts yesterday\'s numbers in a staff channel: orders, most players at once, busiest hour, average rating, top staff, order mistakes logged and progress on your goals. Orders, hours and ratings need the CafeStats game script.',
+    needs: 'Put CafeStats in your cafe game for the order numbers (see the game files).',
+    commands: [],
+    defaults: { channelId: '', time: '09:00' },
+    fields: [
+      { key: 'channelId', type: 'channel', label: 'Post in', required: true },
+      { key: 'time', type: 'time', label: 'Time (UK)' },
+    ],
+  },
+  modalerts: {
+    shared: true,
+    title: 'Moderation alerts',
+    about: 'Posts a message when a temporary ban (group or game) ends within a day, so staff can check it, and when a player gets 3 or more warnings, kicks, bans or strikes in 30 days.',
+    needs: '',
+    commands: [],
+    defaults: { channelId: '', banReminders: true, repeatOffenders: true, min: 3 },
+    fields: [
+      { key: 'channelId', type: 'channel', label: 'Post in (empty = the log channel)' },
+      { key: 'banReminders', type: 'toggle', label: 'Ban ending reminders' },
+      { key: 'repeatOffenders', type: 'toggle', label: 'Repeat offender alerts' },
+      { key: 'min', type: 'number', min: 2, max: 20, label: 'Repeat offender: how many in 30 days' },
+    ],
+  },
+  playerhistory: {
+    shared: true,
+    title: 'Player count history',
+    about: 'Every 10 minutes, notes how many people are in each of your games, for the player chart and busiest hours on the Cafe page. Kept for 30 days.',
+    needs: 'GameModeration in each game.',
+    commands: [],
+    defaults: {},
+    fields: [],
+  },
   health: {
     shared: true, // one setting for every Discord server
     title: 'Health alerts',

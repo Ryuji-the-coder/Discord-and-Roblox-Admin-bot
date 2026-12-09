@@ -111,7 +111,7 @@ class DashboardUsers {
     const u = this.users[String(name).toLowerCase()];
     if (!u) return null;
     const timeUp = Boolean(u.disableAt && Date.now() >= u.disableAt); // switched off even if the bot was off at that moment
-    return { name: u.name, perms: permsOf(u), enabled: u.disabled !== true && !timeUp, disableAt: u.disabled || timeUp ? null : u.disableAt || null, owner: false, roblox: proven(u.roblox), robloxUnverified: unproven(u.roblox), discordId: u.discordId || null, mustChange: Boolean(u.mustChange), tempUntil: u.mustChange ? u.tempUntil || null : null, require2fa: u.require2fa === true };
+    return { name: u.name, perms: u.viewOnly ? [...ALL] : permsOf(u), viewOnly: u.viewOnly === true, enabled: u.disabled !== true && !timeUp, disableAt: u.disabled || timeUp ? null : u.disableAt || null, owner: false, roblox: proven(u.roblox), robloxUnverified: unproven(u.roblox), discordId: u.discordId || null, mustChange: Boolean(u.mustChange), tempUntil: u.mustChange ? u.tempUntil || null : null, require2fa: u.require2fa === true };
   }
 
   /** Checks a login. Returns the account or null. Takes about the same time either way. */
@@ -183,7 +183,7 @@ class DashboardUsers {
     return u ? this.get(u.name) : null;
   }
 
-  add(name, password, perms, createdBy, roblox = null, discordId = null, { temporary = false, require2fa = false } = {}) {
+  add(name, password, perms, createdBy, roblox = null, discordId = null, { temporary = false, require2fa = false, viewOnly = false } = {}) {
     name = String(name || '').trim();
     if (!NAME_RULE.test(name)) throw new UserError('Usernames are 3 to 20 letters, numbers, dots, dashes or underscores (no spaces).');
     perms = cleanPerms(perms);
@@ -193,6 +193,7 @@ class DashboardUsers {
     this.users[key] = { name, perms, ...hashPassword(password), created: Date.now(), createdBy };
     if (temporary) Object.assign(this.users[key], { mustChange: true, tempUntil: Date.now() + TEMP_DAYS * 86_400_000 });
     if (require2fa) this.users[key].require2fa = true;
+    if (viewOnly) this.users[key].viewOnly = true;
     if (roblox) this.users[key].roblox = { id: String(roblox.id), name: String(roblox.name), verified: true }; // from their /verify link
     if (discordId) this.users[key].discordId = String(discordId);
     this.save();
@@ -244,6 +245,18 @@ class DashboardUsers {
    * Changes what an account can do, and whether it can log in at all.
    * disableAt: a time (ms) to switch the account off automatically, null to clear it, undefined to leave it.
    */
+  /** View-only accounts can open every page but can't change anything. */
+  setViewOnly(name, on) {
+    const key = String(name || '').toLowerCase();
+    if (this.isOwner(key)) throw new UserError("The owner account can't be view-only.");
+    const u = this.users[key];
+    if (!u) throw new UserError('There is no account with that name.');
+    if (on) u.viewOnly = true;
+    else delete u.viewOnly;
+    this.save();
+    return this.get(key);
+  }
+
   /** Must this account use two-step login (an authenticator app)? */
   setRequire2fa(name, on) {
     const key = String(name || '').toLowerCase();

@@ -228,6 +228,10 @@ function loader(buttonId, fn) {
 
 const PAGE_TITLES = {
   adminlog: 'Admin log',
+  system: 'System',
+  gametools: 'Game editors',
+  cafe: 'Cafe',
+  handbook: 'Handbook & feedback',
   hub: 'Staff hub',
   overview: 'Overview',
   players: 'Players',
@@ -327,6 +331,7 @@ function showPage(page, { push = true } = {}) {
   // The newer pages and cards (features.js, personal.js) load fresh on every visit.
   if (window.FEATURES) window.FEATURES.visit(page).catch((err) => toast(err.message, false));
   if (window.PERSONAL) window.PERSONAL.visit(page).catch((err) => toast(err.message, false));
+  if (window.BIG) window.BIG.visit(page).catch((err) => toast(err.message, false));
 }
 
 const EVERY_VISIT = { adminlog: () => Promise.all([loadAdminLog(), loadOwnerTools().catch(() => {})]), addons: () => loadAddons(), activity: () => loadStaffActivity(), apps: () => loadApps() };
@@ -484,6 +489,24 @@ function accessEditor(a, close) {
   }
   box.append(robloxRow);
   if (!a.owner) {
+    const voRow = el('label', '', 'switch-row small');
+    const voBox = el('input');
+    voBox.type = 'checkbox';
+    voBox.checked = Boolean(a.viewOnly);
+    voRow.append(voBox, document.createTextNode(' View only (can look at everything, change nothing)'));
+    voBox.addEventListener('change', async () => {
+      try {
+        const r = await api('/api/accounts', { op: 'viewonly', name: a.name, on: voBox.checked });
+        toast(r.message, true);
+        loadAccounts();
+      } catch (err) {
+        voBox.checked = !voBox.checked;
+        toast(err.message, false);
+      }
+    });
+    box.append(voRow);
+  }
+  if (!a.owner) {
     const reqRow = el('label', '', 'switch-row small');
     const reqBox = el('input');
     reqBox.type = 'checkbox';
@@ -602,6 +625,7 @@ async function loadAccounts() {
     left.append(el('strong', a.name), el('span', tag, `tag ${a.owner ? 'owner' : !a.enabled ? 'off' : preset}`));
     left.append(document.createTextNode(` ${a.owner ? 'settings.txt login · always full access' : `${accessSummary(a)}${a.createdBy ? ` · added by ${a.createdBy}` : ''}`}${a.roblox ? ` · Roblox: ${a.roblox.name}` : ''}${a.discordId ? ` · Discord ID ${a.discordId}` : ''}`));
     if (a.require2fa && !a.twoStep && !a.owner) left.append(el('span', ' · 🔐 must set up two-step login', 'muted'));
+    if (a.viewOnly) left.append(el('span', ' · 👁 view only', 'muted'));
     if (a.mustChange) {
       const gone = a.tempUntil && a.tempUntil < Date.now();
       left.append(el('span', gone ? ' · ⌛ temporary password ran out (send new login details)' : ` · ⏳ hasn't chosen a password yet (temporary one works until ${new Date(a.tempUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})`, gone ? 'warn-text' : 'muted'));
@@ -1389,6 +1413,7 @@ async function lookup(query) {
     return li;
   }, 'Nothing recorded yet.');
   if (window.PERSONAL) window.PERSONAL.playerExtra(p.user).catch(() => {}); // cases, appeals, bugs, tickets, orders (v36)
+  if (window.BIG) window.BIG.player(p.user).catch(() => {}); // evidence, ban templates (v42)
 }
 
 async function copy(text, label) {
@@ -3047,7 +3072,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('addAccountForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const ok = await accountOp({ op: 'add', name: $('newName').value.trim(), password: $('newPass').value, require2fa: $('newRequire2fa').checked, perms: $('newPreset').value === 'none' ? [] : PRESETS[$('newPreset').value] || [] });
+    const ok = await accountOp({ op: 'add', name: $('newName').value.trim(), password: $('newPass').value, require2fa: $('newRequire2fa').checked, viewOnly: $('newViewOnly').checked, perms: $('newPreset').value === 'none' ? [] : PRESETS[$('newPreset').value] || [] });
     if (ok) {
       $('newName').value = '';
       $('newPass').value = '';

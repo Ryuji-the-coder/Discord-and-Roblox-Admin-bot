@@ -15,8 +15,17 @@ If a script with the same name is already there, **delete the old one first** (r
 | 5 | **CafeExtras.rbxmx** | Live cafe board, waiting alerts, orders per day, regulars and loyalty stamps, tip jar, practice till, specials board | `STAFF_MIN_RANK` (line marked **FILL IN**): your lowest staff rank number |
 | 6 | **BoosterPerks.rbxmx** | "Server Booster" tag for Discord boosters | Nothing |
 | 7 | **GroupOnly.rbxmx** | Only your group's members can join that game (for example a quiz or training game) | Your group ID in `GROUP_ID` (optional: `MIN_RANK`, `ALWAYS_ALLOW`) |
+| 8 | **CafeStats.rbxmx** | Orders, busiest hours and star ratings for the dashboard's Cafe page and the daily report, plus the dashboard's menu | Nothing |
+| 9 | **QuizEditor.rbxmx** | Editing a quiz game's questions on the dashboard. **Goes inside QuizServer:** see below | Nothing |
 
-**4 and 5 need CafeTillSystem** (your till) in ServerScriptService too. It can be inside a folder.
+**4, 5 and 8 need CafeTillSystem** (your till) in ServerScriptService too. It can be inside a folder.
+
+## QuizEditor (quiz game only)
+
+1. In the Explorer, open **ServerScriptService** > **QuizServer**.
+2. Right-click **Config** > **Rename** > type `ConfigBuiltIn`.
+3. Right-click **QuestionBank** > **Rename** > type `QuestionBankBuiltIn`.
+4. Right-click **QuizServer** > **Insert from File…** > pick **QuizEditor.rbxmx** > **Open**.
 
 ## Parts to add (optional)
 
@@ -32,5 +41,5 @@ On the **Home** tab, click **Part**, put it where you want, and in **Properties*
 
 ## Which games?
 
-* Your **main cafe game**: 1 to 6.
-* **Other group games** (e.g. a quiz or training game): 1 and 2 at least, plus 7 if only group members should get in. Don't add 4 or 5 to games without the cafe till.
+* Your **main cafe game**: 1 to 6 and 8.
+* **Other group games** (e.g. a quiz or training game): 1 and 2 at least, plus 7 if only group members should get in. Don't add 4, 5 or 8 to games without the cafe till.

@@ -27,6 +27,7 @@ local LET_IN_IF_ROBLOX_IS_DOWN = true
 ------------------------------------------------------------------------------
 
 local Players = game:GetService("Players")
+game:GetService("ServerScriptService"):SetAttribute("AdminBot_GroupOnly", 1) -- version, shown on the dashboard
 
 if GROUP_ID == 0 then
 	warn("[GroupOnly] Fill in GROUP_ID at the top of the GroupOnly script. Until then, everyone can join.")

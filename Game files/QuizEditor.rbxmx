@@ -1,0 +1,127 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Item class="ModuleScript" referent="RBXQUIZEDITOR000000000000000000000001">
+		<Properties>
+			<string name="Name">QuizEditorLoader</string>
+			<ProtectedString name="Source"><![CDATA[--[[
+	QuizEditorLoader: reads the Quiz Centre questions and settings saved on the
+	dashboard (Game editors > Quiz Centre questions). Used by Config and QuestionBank.
+	Leave it inside QuizServer.
+]]
+
+local CONFIG_STORE = "AdminBot_GameConfig" -- must match the Discord bot
+
+local loaded = false
+local value = nil
+
+local Loader = {}
+
+function Loader.get()
+	if loaded then
+		return value
+	end
+	loaded = true
+	local ok, store = pcall(function()
+		return game:GetService("DataStoreService"):GetDataStore(CONFIG_STORE)
+	end)
+	if not ok then
+		return nil
+	end
+	local got, raw = pcall(function()
+		return store:GetAsync("quiz")
+	end)
+	if not got or raw == nil then
+		return nil
+	end
+	if type(raw) == "string" then
+		local decoded, result = pcall(function()
+			return game:GetService("HttpService"):JSONDecode(raw)
+		end)
+		raw = decoded and result or nil
+	end
+	if type(raw) == "table" and not raw.Off then
+		value = raw
+	end
+	return value
+end
+
+return Loader
+]]></ProtectedString>
+		</Properties>
+	</Item>
+	<Item class="ModuleScript" referent="RBXQUIZEDITOR000000000000000000000002">
+		<Properties>
+			<string name="Name">Config</string>
+			<ProtectedString name="Source"><![CDATA[--[[
+	Config (Quiz editor version): your own settings are in ConfigBuiltIn.
+	The pass mark and number of questions saved on the dashboard are used instead, if set.
+]]
+
+local builtIn = require(script.Parent:WaitForChild("ConfigBuiltIn"))
+local saved = require(script.Parent:WaitForChild("QuizEditorLoader")).get()
+
+local config = {}
+for key, v in pairs(builtIn) do
+	config[key] = v
+end
+if saved then
+	local pass = tonumber(saved.PassMark)
+	local per = tonumber(saved.QuestionsPerQuiz)
+	if per and per >= 1 then
+		config.QuestionsPerQuiz = math.floor(per)
+	end
+	if pass and pass >= 1 then
+		config.PassMark = math.floor(pass)
+	end
+	print(("[QuizEditor] Using the dashboard's settings: pass mark %s out of %s."):format(tostring(config.PassMark), tostring(config.QuestionsPerQuiz)))
+end
+return config
+]]></ProtectedString>
+		</Properties>
+	</Item>
+	<Item class="ModuleScript" referent="RBXQUIZEDITOR000000000000000000000003">
+		<Properties>
+			<string name="Name">QuestionBank</string>
+			<ProtectedString name="Source"><![CDATA[--[[
+	QuestionBank (Quiz editor version): your own questions are in QuestionBankBuiltIn.
+	Questions saved on the dashboard are added to them (or replace them, if chosen there).
+	Dashboard questions show in English for every language.
+]]
+
+local builtIn = require(script.Parent:WaitForChild("QuestionBankBuiltIn"))
+local saved = require(script.Parent:WaitForChild("QuizEditorLoader")).get()
+
+if not saved or type(saved.Questions) ~= "table" or #saved.Questions == 0 then
+	return builtIn
+end
+
+local list = {}
+if saved.Mode ~= "replace" then
+	for _, q in ipairs(builtIn) do
+		table.insert(list, q)
+	end
+end
+local added = 0
+for i, q in ipairs(saved.Questions) do
+	if type(q) == "table" and type(q.Question) == "string" and type(q.Answer) == "string" and type(q.Wrong) == "table" and #q.Wrong >= 1 then
+		local wrong = {}
+		for _, w in ipairs(q.Wrong) do
+			if type(w) == "string" and w ~= "" and w ~= q.Answer then
+				table.insert(wrong, w)
+			end
+		end
+		if #wrong >= 1 then
+			table.insert(list, { Id = type(q.Id) == "string" and q.Id or ("custom_" .. i), Category = "Dashboard", Question = q.Question, Answer = q.Answer, Wrong = wrong })
+			added = added + 1
+		end
+	end
+end
+print(("[QuizEditor] %d question(s) from the dashboard %s."):format(added, saved.Mode == "replace" and "replace the built-in ones" or "added to the built-in ones"))
+if #list == 0 then
+	warn("[QuizEditor] No usable questions from the dashboard, so the built-in ones are used.")
+	return builtIn
+end
+return list
+]]></ProtectedString>
+		</Properties>
+	</Item>
+</roblox>

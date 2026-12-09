@@ -168,6 +168,7 @@ function startAddons(ctx, client) {
   require('../extras').startExtras(ctx, client, every); // v31 add-ons
   require('../more').startMore(ctx, client, every); // v32 features
   require('../plus').startPlus(ctx, client, every); // v35 features
+  require('../big').startBig(ctx, client, every); // v42 features
 
   if (client && typeof client.on === 'function') {
     client.on('guildMemberAdd', (member) => {

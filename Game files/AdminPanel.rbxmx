@@ -62,6 +62,7 @@ local DATA_STORE_KEY = "list"
 local TOPIC = "DiscordModeration"
 
 local DataStoreService = game:GetService("DataStoreService")
+game:GetService("ServerScriptService"):SetAttribute("AdminBot_AdminPanel", 1) -- version, shown on the dashboard
 local HttpService = game:GetService("HttpService")
 local MessagingService = game:GetService("MessagingService")
 local Players = game:GetService("Players")
