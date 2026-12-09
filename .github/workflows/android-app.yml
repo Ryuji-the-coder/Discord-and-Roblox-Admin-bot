@@ -56,6 +56,9 @@ jobs:
             gh release create android-app "$RUNNER_TEMP/StaffPanel.apk" --title "Android app" --notes "$NOTES" --target "$GITHUB_SHA" --latest
           else
             TAG="android-test-$(echo "$BRANCH" | tr -c 'A-Za-z0-9-' '-')"
-            gh release delete "$TAG" --yes --cleanup-tag || true
+            # Remove the last test build (drafts can't be found by tag, so look them up by id)
+            for ID in $(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id"); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$ID" || true
+            done
             gh release create "$TAG" "$RUNNER_TEMP/StaffPanel.apk" --draft --title "Android app test ($BRANCH)" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
