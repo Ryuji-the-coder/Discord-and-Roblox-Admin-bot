@@ -101,6 +101,8 @@ public class MainActivity extends Activity {
             web.restoreState(savedInstanceState);
         } else if (getIntent() != null && getIntent().getBooleanExtra("changeAddress", false)) {
             web.loadUrl(SETUP_PAGE);
+        } else if (getIntent() != null && getIntent().getStringExtra("page") != null) {
+            openPage(getIntent().getStringExtra("page"));
         } else {
             openDashboard();
         }
@@ -110,6 +112,22 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.getBooleanExtra("changeAddress", false)) web.loadUrl(SETUP_PAGE);
+        else if (intent.getStringExtra("page") != null) openPage(intent.getStringExtra("page"));
+    }
+
+    /** Long-press shortcuts (Team space, Toolbox): open the dashboard on that page. */
+    private void openPage(String page) {
+        if (!page.matches("[a-z]{1,20}")) { openDashboard(); return; }
+        String url = savedUrl();
+        if (url.isEmpty()) { web.loadUrl(SETUP_PAGE); return; }
+        String now = web.getUrl();
+        if (now != null && isDashboard(Uri.parse(now))) {
+            web.evaluateJavascript("typeof showPage === 'function' ? (showPage('" + page + "'), 1) : 0", (r) -> {
+                if (!"1".equals(r)) web.loadUrl(url.replaceAll("#.*$", "") + "#" + page);
+            });
+        } else {
+            web.loadUrl(url.replaceAll("#.*$", "") + "#" + page);
+        }
     }
 
     private String savedUrl() {

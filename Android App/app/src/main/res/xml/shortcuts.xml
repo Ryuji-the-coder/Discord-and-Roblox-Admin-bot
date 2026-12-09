@@ -12,4 +12,40 @@
             <extra android:name="changeAddress" android:value="true" />
         </intent>
     </shortcut>
+    <shortcut
+        android:shortcutId="team_space"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/team_space">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.staffpanel"
+            android:targetClass="app.staffpanel.MainActivity">
+            <extra android:name="page" android:value="teamspace" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="toolbox"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/toolbox">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.staffpanel"
+            android:targetClass="app.staffpanel.MainActivity">
+            <extra android:name="page" android:value="toolbox" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="customise"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/customise">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.staffpanel"
+            android:targetClass="app.staffpanel.MainActivity">
+            <extra android:name="page" android:value="customise" />
+        </intent>
+    </shortcut>
 </shortcuts>

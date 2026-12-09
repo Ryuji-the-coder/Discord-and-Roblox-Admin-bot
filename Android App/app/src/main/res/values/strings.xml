@@ -3,4 +3,7 @@
     <!-- The name under the icon. Change it to whatever you like. -->
     <string name="app_name">Staff Panel</string>
     <string name="change_address">Change address</string>
+    <string name="team_space">Team space</string>
+    <string name="toolbox">Toolbox</string>
+    <string name="customise">Customise</string>
 </resources>
