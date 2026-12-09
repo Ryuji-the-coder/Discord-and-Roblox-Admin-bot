@@ -2,16 +2,13 @@
 
 /** Shown once to each account after an update ("What's new"). Bump VERSION when adding notes. */
 
-const VERSION = 42;
+const VERSION = 43;
 const NOTES = [
-  'Cafe page: orders, busiest hours, player numbers over time, star ratings, goals and an order mistakes log.',
-  'Handbook & feedback: a staff handbook everyone can read, and private feedback about team members for admins.',
-  'Game editors: change the Quiz Centre questions, Rank Shop prices and the menu without opening Studio. Give or take points, and run points seasons with a leaderboard.',
-  'Moderation: ban templates, evidence pictures on player pages, repeat offenders and bans ending soon, the Discord word filter, and mass actions (owner).',
-  'Discord page: an embed builder with a live preview.',
-  'Log in on a computer with your phone: tap "Log in with my phone instead" on the login page.',
-  'View-only staff accounts: they can open every page but change nothing.',
-  'System page (owner): update the bot by uploading the zip, change settings, see what\'s broken, read the error log and free up space.',
+  'Customise (in the menu): change colours, fonts, corners, spacing, the side menu, the top bar, page names and icons, arrange or hide cards on any page, and share your layout with a code. Only you see your changes.',
+  'Team space: noticeboard with read receipts, countdowns, staff polls, an ideas board, awards, incident reports, requests to admins, shift handover, meeting and interview notes, a library, a post and event planner, staff availability, a Robux ledger and prize payouts.',
+  'Toolbox: Discord time stamps and message preview, random picker and teams, coin and dice, time zones, QR codes, points and Robux calculators, username to ID, giveaway codes, a stopwatch and a timer.',
+  'Analytics (admins): dashboard activity, logins, busiest times, most active staff, and group and Discord member growth.',
+  'Fixed: on iPhone, new accounts can now scroll down to set up two-step login.',
 ];
 
 module.exports = { VERSION, NOTES };

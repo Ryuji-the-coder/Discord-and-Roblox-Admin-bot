@@ -44,13 +44,20 @@ async function api(path, body) {
   }
   if (res.status === 403 && data.need2fa && path !== '/api/overview') {
     $('need2faNote').hidden = false;
-    showPage('account');
+    // Only move to My account once: background refreshes must not keep jumping back to the top
+    // (on iPhone that stopped people scrolling down to set up two-step login).
+    if (currentPage !== 'account') showPage('account');
+    const quiet = new Error(data.error || 'Turn on two-step login first.');
+    quiet.quiet = true;
+    throw quiet;
   }
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
 }
 
 function toast(message, ok = true) {
+  // While two-step login still needs setting up, the note on My account already says so
+  if (!ok && /^Turn on two-step login first/.test(String(message)) && !$('need2faNote').hidden) return;
   const t = $('toast');
   t.textContent = message;
   t.className = `toast ${ok ? 'ok' : 'bad'}`;
@@ -232,6 +239,10 @@ const PAGE_TITLES = {
   gametools: 'Game editors',
   cafe: 'Cafe',
   handbook: 'Handbook & feedback',
+  teamspace: 'Team space',
+  toolbox: 'Toolbox',
+  analytics: 'Analytics',
+  customise: 'Customise',
   hub: 'Staff hub',
   overview: 'Overview',
   players: 'Players',
@@ -310,8 +321,11 @@ function pageAllowed(page) {
   return Boolean(btn) && !btn.hidden;
 }
 
+let currentPage = null;
 function showPage(page, { push = true } = {}) {
   if (!PAGE_TITLES[page] || !pageAllowed(page)) page = 'overview';
+  const changed = page !== currentPage;
+  currentPage = page;
   for (const s of document.querySelectorAll('.page')) s.hidden = s.dataset.page !== page;
   for (const b of document.querySelectorAll('#nav [data-page]')) b.classList.toggle('active', b.dataset.page === page);
   $('pageTitle').textContent = PAGE_TITLES[page];
@@ -319,7 +333,7 @@ function showPage(page, { push = true } = {}) {
   document.body.classList.remove('nav-open');
   $('scrim').hidden = true;
   if (push && location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
-  window.scrollTo(0, 0);
+  if (changed) window.scrollTo(0, 0);
   if (page === 'overview' && chartDays) drawChart(chartDays);
   syncTabbar(page);
   if (!loadedOnce.has(page)) {
@@ -332,6 +346,8 @@ function showPage(page, { push = true } = {}) {
   if (window.FEATURES) window.FEATURES.visit(page).catch((err) => toast(err.message, false));
   if (window.PERSONAL) window.PERSONAL.visit(page).catch((err) => toast(err.message, false));
   if (window.BIG) window.BIG.visit(page).catch((err) => toast(err.message, false));
+  if (window.TEAM) window.TEAM.visit(page).catch((err) => toast(err.message, false));
+  if (window.CUSTOM) window.CUSTOM.visit(page).catch((err) => toast(err.message, false));
 }
 
 const EVERY_VISIT = { adminlog: () => Promise.all([loadAdminLog(), loadOwnerTools().catch(() => {})]), addons: () => loadAddons(), activity: () => loadStaffActivity(), apps: () => loadApps() };
@@ -1293,7 +1309,7 @@ async function loadOverview() {
   // Two-step login required (Dashboard security add-on) but not on yet: only My account works.
   if (o.need2fa) {
     $('need2faNote').hidden = false;
-    showPage('account', { push: false });
+    if (currentPage !== 'account') showPage('account', { push: false });
     return;
   }
   $('need2faNote').hidden = true;

@@ -821,6 +821,47 @@ Pick the channel, fill in the title and text (and colour, pictures, footer, extr
 * **New: QuizEditor.rbxmx** (Quiz Centre, inside QuizServer: see above).
 * **Updated:** GameModeration (reports script versions), PointsAndRanks (dashboard Rank Shop, taking points, seasons), CafeExtras (dashboard menu). AdminPanel, ModCall, BoosterPerks and GroupOnly only got a version tag, so updating them is optional.
 
+## Step 28: Customise, Team space, Toolbox and Analytics (v43)
+
+**Fixed:** on iPhone, a brand-new account that has to set up two-step login could not scroll down to the code box. It can now.
+
+### Customise (everyone, only changes your own view)
+
+Click **Customise** in the menu (near My account).
+
+* **Ready-made looks:** tap one to try it.
+* **Colours:** background, cards, side menu, text and faint text. **Normal** puts one back. **Background pattern:** dots, grid, glows or a night sky.
+* **Shapes and spacing:** rounded corners, space between cards, shadows, borders, button shape, bigger buttons.
+* **Text:** font, card title style, striped lists, and a home page greeting (`{hello}, {name}!`).
+* **Layout:** page width, cards side by side, side menu width, side menu on the right, a hidden side menu that slides out, and which page opens when you log in.
+* **✎ Arrange cards on every page:** on each card, ↑ ↓ move it, ⤒ moves it to the top, ▁ folds it, 👁 hides it. Tick **Show hidden cards** to get one back. Press **Done**.
+* **Top bar:** hide parts of it, show a clock (12 or 24 hour), and choose where messages pop up.
+* **Menu names and icons:** rename any page and give it your own emoji. Tap a group name in the menu (like ROBLOX) to fold it.
+* **Share your layout:** **Copy my layout code** and send it. The other person pastes it and taps **Use this code**.
+* **Your own CSS** (advanced).
+* Changes show straight away. Press **Save** to keep them, **Undo changes** to go back, or **Reset everything**.
+
+### Team space (everyone)
+
+Click **Team space** (under Staff tools). Pick a section at the top, then a list.
+
+* **Board:** Noticeboard (admins post, everyone sees, with read receipts), Countdowns, Staff polls, Ideas board (with votes), Awards.
+* **Records:** Incident reports and Requests to admins (private: only you and admins see them), Shift handover, Meeting notes, Interview notes (admins only), Dashboard problems (for the owner).
+* **Library:** Training resources, Glossary, Staff FAQ, Logos and pictures, Game update log, Planned maintenance.
+* **Planner:** Post planner, Event plans, Staff availability (one entry each).
+* **Money:** Robux ledger (admins only, with totals) and Prize payouts.
+
+Fill in the form on the left, then press **Add**. Admins can change the status of reports and requests. Every list has **Download (CSV)**. The menu shows a red number for unread notices (and, for admins, things waiting), and the home page shows a short summary.
+
+### Toolbox (everyone)
+
+Click **Toolbox** (under Staff tools): Discord time stamps, Discord message preview with the 2,000-character limit, colour codes, random picker and team maker, coin and dice, time zones, QR code maker, points calculator, Robux calculator, Roblox username to ID, giveaway codes, days between dates, a stopwatch and a timer.
+
+### Analytics (admins)
+
+Click **Analytics** (under Admin): actions and logins per day, failed logins, most common actions, most active staff, most common reasons and when the dashboard is busiest.
+For **group and Discord member growth**, go to **Add-ons** > **Player count history** and switch it **on**. It notes the member counts once a day.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:

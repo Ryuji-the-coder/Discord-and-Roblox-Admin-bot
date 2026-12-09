@@ -949,7 +949,7 @@ const ADDONS = {
   playerhistory: {
     shared: true,
     title: 'Player count history',
-    about: 'Every 10 minutes, notes how many people are in each of your games, for the player chart and busiest hours on the Cafe page. Kept for 30 days.',
+    about: 'Every 10 minutes, notes how many people are in each of your games, for the player chart and busiest hours on the Cafe page (kept for 30 days). Once a day, also notes your group and Discord member counts for the growth chart on the Analytics page.',
     needs: 'GameModeration in each game.',
     commands: [],
     defaults: {},
