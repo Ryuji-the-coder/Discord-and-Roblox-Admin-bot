@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.staffpanel"
+            android:targetClass="app.staffpanel.MainActivity">
+            <extra android:name="page" android:value="search" />
+        </intent>
+    </shortcut>
+    <shortcut
         android:shortcutId="change_address"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
@@ -34,18 +46,6 @@
             android:targetPackage="app.staffpanel"
             android:targetClass="app.staffpanel.MainActivity">
             <extra android:name="page" android:value="toolbox" />
-        </intent>
-    </shortcut>
-    <shortcut
-        android:shortcutId="customise"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/customise">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="app.staffpanel"
-            android:targetClass="app.staffpanel.MainActivity">
-            <extra android:name="page" android:value="customise" />
         </intent>
     </shortcut>
 </shortcuts>
