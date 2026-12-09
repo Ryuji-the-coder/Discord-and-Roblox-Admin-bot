@@ -2,13 +2,12 @@
 
 /** Shown once to each account after an update ("What's new"). Bump VERSION when adding notes. */
 
-const VERSION = 43;
+const VERSION = 44;
 const NOTES = [
-  'Customise (in the menu): change colours, fonts, corners, spacing, the side menu, the top bar, page names and icons, arrange or hide cards on any page, and share your layout with a code. Only you see your changes.',
-  'Team space: noticeboard with read receipts, countdowns, staff polls, an ideas board, awards, incident reports, requests to admins, shift handover, meeting and interview notes, a library, a post and event planner, staff availability, a Robux ledger and prize payouts.',
-  'Toolbox: Discord time stamps and message preview, random picker and teams, coin and dice, time zones, QR codes, points and Robux calculators, username to ID, giveaway codes, a stopwatch and a timer.',
-  'Analytics (admins): dashboard activity, logins, busiest times, most active staff, and group and Discord member growth.',
-  'Fixed: on iPhone, new accounts can now scroll down to set up two-step login.',
+  'Search (top of the menu): one box that finds pages, settings, buttons and help, players, cases, appeals, bug reports, tickets, Team space posts, the handbook, staff accounts and your notes. Press Ctrl+K on any page to search quickly.',
+  'Account lock: a staff account is locked after 5 wrong passwords (or two-step codes) in a row. Only the owner can unlock it, on Staff accounts. The owner gets a notification.',
+  'Sign-ins (owner only, at the bottom of the Admin log) show the IP address of each sign-in, failed attempt and sign-out again.',
+  'Lots of small fixes from a full check of every page, command and game script.',
 ];
 
 module.exports = { VERSION, NOTES };

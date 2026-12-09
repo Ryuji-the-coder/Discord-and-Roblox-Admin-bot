@@ -2,7 +2,8 @@
 
 /**
  * Sign-in log for the owner (data/signins.json): who signed in or out, when, on what device,
- * whether it was a new device and whether two-step login was used. No IP addresses are kept.
+ * whether it was a new device, whether two-step login was used, and the IP address it came from
+ * (v44, owner only). Entries are deleted after KEEP_DAYS days.
  */
 
 const path = require('node:path');
@@ -32,9 +33,10 @@ class SignInLog {
   }
 
   /** kind: in | failed | out | locked | ended */
-  add(kind, who, { device = '', newDevice = false, twoStep = false, note = '' } = {}, now = Date.now()) {
+  add(kind, who, { device = '', newDevice = false, twoStep = false, note = '', ip = '' } = {}, now = Date.now()) {
     if (!KINDS[kind]) return null;
     const item = { at: now, kind, who: String(who || '?').slice(0, 40), device: String(device || '').slice(0, 60), newDevice: Boolean(newDevice), twoStep: Boolean(twoStep), note: String(note || '').slice(0, 120) };
+    if (ip && /^[0-9a-f.:]{3,45}$/i.test(String(ip))) item.ip = String(ip);
     this.items.push(item);
     this.save();
     return item;

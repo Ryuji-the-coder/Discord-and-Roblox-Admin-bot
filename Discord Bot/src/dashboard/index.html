@@ -19,6 +19,7 @@
 <script src="/big.js" defer></script>
 <script src="/team.js" defer></script>
 <script src="/custom.js" defer></script>
+<script src="/search.js" defer></script>
 </head>
 <body>
 
@@ -124,6 +125,7 @@
     <nav id="nav" class="nav">
       <p class="nav-group">Main</p>
       <button type="button" data-page="overview"><span class="ico" aria-hidden="true">◎</span>Overview</button>
+      <button type="button" data-page="search"><span class="ico" aria-hidden="true">⌕</span>Search</button>
       <button type="button" data-page="players"><span class="ico" aria-hidden="true">☺</span>Players</button>
       <button type="button" data-page="team"><span class="ico" aria-hidden="true">☻</span>Team</button>
       <button type="button" data-page="todo"><span class="ico" aria-hidden="true">☐</span>Team to-do</button>
@@ -1246,7 +1248,7 @@
       </section>
       <section class="card spaced" id="signinCard">
         <h3>Sign-ins</h3>
-        <p class="muted small">Who signed in and out, when, and on what device. No IP addresses are kept. Kept for 90 days.</p>
+        <p class="muted small">Who signed in and out, when, on what device and from which IP address. Only you (the owner) can see this. Kept for 90 days, then deleted.</p>
         <h4>Signed in now</h4>
         <ul id="siNow" class="list"></ul>
         <h4>History</h4>
@@ -1257,7 +1259,7 @@
           <label class="field">To date<input type="date" id="siTo"></label>
           <div class="buttons"><button type="submit" class="primary">Show</button></div>
         </form>
-        <div class="table-wrap"><table class="table" id="siTable"><thead><tr><th>When (UK)</th><th>Account</th><th>What</th><th>Device</th><th>Details</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap"><table class="table" id="siTable"><thead><tr><th>When (UK)</th><th>Account</th><th>What</th><th>Device</th><th>IP address</th><th>Details</th></tr></thead><tbody></tbody></table></div>
       </section>
     </section>
 
@@ -1621,6 +1623,26 @@
         <section class="card"><h3>Share your layout</h3><p class="small muted">Copy a code to give someone your layout, or paste theirs.</p><textarea id="lkCode" rows="3" aria-label="Layout code"></textarea><div class="buttons"><button type="button" id="lkExport">Copy my layout code</button><button type="button" id="lkImport">Use this code</button></div></section>
         <section class="card"><h3>Your own CSS (advanced)</h3><p class="small muted">For people who know CSS. Pictures and outside files aren't allowed.</p><textarea data-look="css" rows="6" spellcheck="false" placeholder=".card { border-width: 2px; }"></textarea></section>
       </div>
+    </section>
+
+    <section class="page" data-page="search" hidden>
+      <div class="card">
+        <h2>Search the dashboard</h2>
+        <form id="srForm" class="sr-form" role="search">
+          <input id="srQ" type="search" maxlength="60" placeholder="Type anything: a player, a page, a setting, a case number, a note…" aria-label="Search the dashboard" autocomplete="off">
+          <button type="submit" class="primary">Search</button>
+        </form>
+        <div id="srChips" class="chips sr-chips" role="group" aria-label="What to search">
+          <button type="button" class="chip active" data-f="all" aria-pressed="true">Everything</button>
+          <button type="button" class="chip" data-f="pages" aria-pressed="false">Pages &amp; settings</button>
+          <button type="button" class="chip" data-f="players" aria-pressed="false">Players</button>
+          <button type="button" class="chip" data-f="records" aria-pressed="false">Cases &amp; reports</button>
+          <button type="button" class="chip" data-f="team" aria-pressed="false">Team &amp; staff</button>
+          <button type="button" class="chip" data-f="mine" aria-pressed="false">My things</button>
+        </div>
+        <p class="muted small">Finds pages, settings and buttons, help guide sections, players, cases, appeals, bug reports, tickets, Team space posts, the handbook, staff accounts and your notes. You only see what your account is allowed to see. Tip: press Ctrl+K (or ⌕ at the top) to search from any page.</p>
+      </div>
+      <div id="srResults" class="sr-results"></div>
     </section>
 
     <section class="page" data-page="help" hidden>

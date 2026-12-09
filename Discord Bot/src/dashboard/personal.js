@@ -382,7 +382,7 @@
     const signedIn = r.accounts.filter((a) => a.devices.length);
     fillList($('siNow'), signedIn, (a) => {
       const li = el('li');
-      li.append(avatar(a.name, 'tiny'), el('span', `${a.name} · ${a.devices.map((d) => `${d.device} (last used ${d.lastSeen ? when(d.lastSeen) : '?'})`).join(', ')}`, 'list-text'));
+      li.append(avatar(a.name, 'tiny'), el('span', `${a.name} · ${a.devices.map((d) => `${d.device}${d.ip ? ` · IP ${d.ip}` : ''} (last used ${d.lastSeen ? when(d.lastSeen) : '?'})`).join(', ')}`, 'list-text'));
       if (!a.owner) {
         const b = el('button', 'Sign out');
         b.type = 'button';
@@ -398,11 +398,11 @@
       const whoCell = el('td');
       whoCell.append(avatar(x.who, 'tiny'), document.createTextNode(x.who));
       const details = [x.note, x.newDevice ? 'New device' : '', x.kind === 'in' ? (x.twoStep ? 'Two-step used' : 'No two-step') : ''].filter(Boolean).join(' · ');
-      tr.append(el('td', new Date(x.at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })), whoCell, el('td', `${icon[x.kind] || ''} ${r.kinds[x.kind] || x.kind}`), el('td', x.device || '-'), el('td', details || '-'));
+      tr.append(el('td', new Date(x.at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })), whoCell, el('td', `${icon[x.kind] || ''} ${r.kinds[x.kind] || x.kind}`), el('td', x.device || '-'), el('td', x.ip || '-', 'si-ip'), el('td', details || '-'));
       if (x.kind === 'failed') tr.classList.add('failed');
       return tr;
     }));
-    if (!r.rows.length) tbody.replaceChildren(Object.assign(el('tr'), { innerHTML: '<td colspan="5" class="muted">Nothing found.</td>' }));
+    if (!r.rows.length) tbody.replaceChildren(Object.assign(el('tr'), { innerHTML: '<td colspan="6" class="muted">Nothing found.</td>' }));
     if (typeof labelTables === 'function') labelTables();
   }
 
@@ -675,6 +675,10 @@
       const pages = navButtons().filter((b) => !b.hidden).map((b) => ({ label: pageLabel(b), go: () => showPage(b.dataset.page) })).filter((x) => !q || x.label.toLowerCase().includes(q));
       items = [...pages.slice(0, 12)];
       if (q && /^[a-z0-9_ .]{2,20}$/i.test(input.value.trim())) items.push({ label: `Find player “${input.value.trim()}”`, go: () => { $('globalInput').value = input.value.trim(); $('globalSearch').requestSubmit(); } });
+      if (q.length >= 2 && window.SEARCH) {
+        for (const f of window.SEARCH.findFeatures(q, 12).filter((x) => x.kind !== 'page').slice(0, 5)) items.push({ label: `${f.pageName} › ${f.text}`, go: () => window.SEARCH.goTo(f) });
+        items.push({ label: `🔎 See everything for “${input.value.trim()}”`, go: () => window.SEARCH.open(input.value.trim()) });
+      }
       sel = Math.min(sel, Math.max(0, items.length - 1));
       ul.replaceChildren(...items.map((it, i) => {
         const b = el('button', it.label);

@@ -122,6 +122,7 @@ async function bell(env, body, POST, reply) {
   if (anyPerm(env, 'lists', 'discordtools')) add('bugs', 'Open bug reports', plus.bugs.filter((b) => b.status === 'open').length, 'bugs');
   if (anyPerm(env, 'ranks') && ctx.promotions && typeof ctx.promotions.pending === 'function') add('promotions', 'Promotion requests', ctx.promotions.pending().length, 'promotions');
   if (anyPerm(env, 'lists', 'discordtools') && sctx.tickets && Array.isArray(sctx.tickets.items)) add('tickets', 'Open tickets', sctx.tickets.items.filter((t) => t.status === 'open').length, 'apps');
+  if (account.owner && env.users && typeof env.users.lockedNames === 'function') add('locked', 'Locked staff accounts', env.users.lockedNames().length, 'staff');
   const me = account.name.toLowerCase();
   add('todos', 'To-dos for you', env.extras.todos.filter((t) => !t.done && t.who && t.who.toLowerCase() === me).length, 'todo');
   return reply(200, { items, total: items.reduce((t, x) => t + x.count, 0) });
@@ -263,7 +264,7 @@ async function signins(env, body, POST, reply) {
   for (const sess of sessions.values()) {
     if (sess.expiry < now) continue;
     const k = sess.user.toLowerCase();
-    (active[k] = active[k] || []).push({ device: sess.device || 'Unknown device', since: sess.created || null, lastSeen: sess.lastSeen || null });
+    (active[k] = active[k] || []).push({ device: sess.device || 'Unknown device', ip: sess.ip || '', since: sess.created || null, lastSeen: sess.lastSeen || null });
   }
   const accounts = users.list().map((a) => ({ name: a.name, owner: users.isOwner(a.name), devices: (active[a.name.toLowerCase()] || []).sort((x, y) => (y.lastSeen || 0) - (x.lastSeen || 0)) }));
   return reply(200, { rows, accounts, kinds: require('./signins').KINDS, keepDays: require('./signins').KEEP_DAYS });
@@ -417,13 +418,16 @@ function noticeSeenBy(env) {
 
 /** One search across cases, tickets, appeals, bug reports, to-dos, partners and (owner) the Admin log. */
 async function searchAll(env, body, POST, reply) {
-  const { ctx } = env;
+  const { ctx, account } = env;
   const sctx = env.sctx || ctx;
   const q = str(env.url.searchParams.get('q') || '', 60).toLowerCase();
   if (q.length < 2) return reply(200, { groups: [] });
-  const has = (...vals) => vals.some((v) => v !== undefined && v !== null && String(v).toLowerCase().includes(q));
+  // Every word must be found somewhere in the item (so "bob ban" finds bans of Bob)
+  const words = q.split(/\s+/).filter(Boolean).slice(0, 6);
+  const has = (...vals) => { const text = vals.filter((v) => v !== undefined && v !== null).map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(' ').toLowerCase(); return words.every((w) => text.includes(w)); };
+  const LIMIT = env.url.searchParams.get('full') === '1' ? 40 : 8;
   const groups = [];
-  const add = (key, title, page, items) => { if (items.length) groups.push({ key, title, page, items: items.slice(0, 8), more: Math.max(0, items.length - 8) }); };
+  const add = (key, title, page, items) => { if (items.length) groups.push({ key, title, page, items: items.slice(0, LIMIT), more: Math.max(0, items.length - LIMIT) }); };
   const plus = plusOf(ctx);
   if (anyPerm(env, 'lists', 'groupban', 'gameban', 'discordtools')) add('cases', 'Cases', null, plus.cases.items.filter((c) => has(c.target, c.action, c.reason, c.by, `#${c.n}`, c.n)).reverse().map((c) => ({ text: `#${c.n} ${c.action} · ${c.target}${c.reason ? ` · ${c.reason}` : ''}`, at: c.at, player: (/@?([A-Za-z0-9_]{3,20})/.exec(c.target) || [])[1] || null })));
   if (anyPerm(env, 'lists', 'gameban', 'groupban', 'discordtools')) add('appeals', 'Ban appeals', 'appeals', appealsOf(ctx).filter((a) => has(a.robloxName, a.discordName, a.reason, a.why, a.extra, a.note, `#${a.id}`)).reverse().map((a) => ({ text: `#${a.id} ${a.type} ban · ${a.robloxName ? `@${a.robloxName}` : a.discordName} · ${a.status}`, at: a.at })));
@@ -434,6 +438,67 @@ async function searchAll(env, body, POST, reply) {
   }
   add('todos', 'Team to-do', 'todo', env.extras.todos.filter((t) => has(t.text, t.who, t.by)).map((t) => ({ text: `${t.done ? '✅ ' : ''}${t.text}${t.who ? ` · ${t.who}` : ''}`, at: t.at })));
   if (anyPerm(env, 'announce')) add('partners', 'Partners', 'partners', plus.partners.filter((p) => has(p.name, p.link, p.ad)).map((p) => ({ text: p.name, at: p.added })));
+  // Team space (only the lists and items this account can see)
+  try {
+    const T = require('../team');
+    const can = (a, p) => env.can(a, p);
+    const hits = [];
+    for (const [type, t] of Object.entries(T.TYPES)) {
+      if (!T.rights(type, account, can).view) continue;
+      for (const i of T.list(ctx, type, account, can).items) {
+        if (!has(t.title, i.by, i.status, ...Object.values(i.data || {}))) continue;
+        const d = i.data || {};
+        const main = d.title || d.question || d.name || d.term || d.who || d.what || d.q || Object.values(d).find((v) => typeof v === 'string') || t.title;
+        hits.push({ text: `${t.icon} ${t.title}: ${String(main).slice(0, 90)}${i.status ? ` · ${i.status}` : ''}`, at: i.at, teamType: type });
+      }
+    }
+    add('teamspace', 'Team space', 'teamspace', hits.sort((a, b) => b.at - a.at));
+  } catch {
+    // Team space not set up
+  }
+  // Staff handbook
+  try {
+    const hb = require('../big/store').bs(ctx).d.handbook || [];
+    add('handbook', 'Staff handbook', 'handbook', hb.filter((p) => has(p.title, p.body, p.text)).map((p) => ({ text: `📖 ${p.title}`, at: p.updated || p.at || null })));
+  } catch {
+    // no handbook
+  }
+  // Player records: history, strikes and the watchlist
+  if (anyPerm(env, 'lists', 'strikes')) {
+    const people = new Map();
+    const scan = (store, label) => {
+      const data = store && store.data && typeof store.data === 'object' ? store.data : {};
+      for (const [id, list] of Object.entries(data)) {
+        if (!Array.isArray(list) || !/^\d+$/.test(id)) continue;
+        for (const e of list) {
+          if (!e || !has(id, e.name, e.action, e.details, e.reason, e.moderatorTag, label)) continue;
+          const key = `${label}|${id}|${e.at || ''}|${e.action || ''}`;
+          if (!people.has(key)) people.set(key, { text: `${label === 'Strike' ? '⚠️ Strike' : `📋 ${e.action || label}`} · ${e.name ? `@${e.name}` : `ID ${id}`}${e.reason ? ` · ${String(e.reason).slice(0, 70)}` : ''}`, at: e.at || null, player: e.name || null });
+        }
+      }
+    };
+    scan(ctx.history, 'Record');
+    scan(ctx.strikes, 'Strike');
+    const watch = ctx.watchlist && ctx.watchlist.data ? Object.entries(ctx.watchlist.data) : [];
+    for (const [id, w] of watch) if (w && has(id, w.name, w.reason, w.by)) people.set(`w|${id}`, { text: `👀 Watchlist · @${w.name || id}${w.reason ? ` · ${String(w.reason).slice(0, 70)}` : ''}`, at: w.at || null, player: w.name || null });
+    add('records', 'Player records', null, [...people.values()].sort((a, b) => (b.at || 0) - (a.at || 0)));
+  }
+  // Staff accounts
+  if (anyPerm(env, 'accounts') && env.users) {
+    add('accounts', 'Staff accounts', 'staff', env.users.list().filter((a) => has(a.name, a.roblox && a.roblox.name, a.discordId, a.locked ? 'locked' : '', a.viewOnly ? 'view only' : '')).map((a) => ({ text: `👤 ${a.name}${a.owner ? ' (owner)' : ''}${a.locked ? ' · 🔒 locked' : ''}${a.roblox ? ` · Roblox @${a.roblox.name}` : ''}`, at: null })));
+  }
+  // Saved replies and my own notes
+  try {
+    const replies = env.extras.replies || [];
+    add('replies', 'Saved replies', 'account', (Array.isArray(replies) ? replies : []).filter((r) => has(r.text)).map((r) => ({ text: `💬 ${String(r.text).slice(0, 100)}`, at: r.at || null })));
+  } catch {
+    // none
+  }
+  const myNotes = String((env.extras.notes || {})[account.name.toLowerCase()] || '');
+  if (myNotes && has(myNotes)) {
+    const lines = myNotes.split('\n').filter((l) => has(l));
+    add('mynotes', 'My notes', 'account', (lines.length ? lines : [myNotes.slice(0, 100)]).map((l) => ({ text: `🗒️ ${l.slice(0, 110)}`, at: null })));
+  }
   if (isOwner(env)) {
     const adminLog = require('../features/adminLog');
     add('adminlog', 'Admin log', 'adminlog', adminLog.filter(env.activity(), { q }).reverse().map((r) => ({ text: `${r.who}: ${r.what}${r.details ? ` · ${String(r.details).slice(0, 80)}` : ''}`, at: r.at, q })));

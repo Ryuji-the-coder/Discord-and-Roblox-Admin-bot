@@ -56,6 +56,7 @@ const FILES = {
   '/big.js': ['big.js', 'text/javascript; charset=utf-8'],
   '/team.js': ['team.js', 'text/javascript; charset=utf-8'],
   '/custom.js': ['custom.js', 'text/javascript; charset=utf-8'],
+  '/search.js': ['search.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
   '/icon-192.png': ['icon-192.png', 'image/png'],
@@ -976,7 +977,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
   ensureStores(ctx);
   const { DashExtras } = require('./dash/store');
   const extras = new DashExtras(extrasPath); // v36: each account's own look, to-dos, saved replies, team notice
-  const signins = new (require('./dash/signins').SignInLog)(signinsPath); // v37: sign-in log (no IP addresses)
+  const signins = new (require('./dash/signins').SignInLog)(signinsPath); // sign-in log (v44: with IP addresses, owner only)
   const startedAt = Date.now();
   let lastLiveRefresh = 0; // "Refresh now" on the live player list: at most every 10 seconds
   // How many people are waiting for a Quiz Centre promotion (checked at most every 2 minutes).
@@ -1119,7 +1120,6 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     const saved = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
     for (const [h, sess] of Object.entries((saved && saved.sessions) || {})) {
       if (sess && typeof sess === 'object' && sess.expiry > Date.now()) {
-        delete sess.ip; // v37: IP addresses are no longer kept
         sessions.set(h, sess);
       }
     }
@@ -1170,23 +1170,45 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     return ['accounts', 'ranks', 'groupban', 'gameban', 'bulk', 'shutdown'].some((p) => can(account, p));
   };
 
-  /** Where a request came from: the browser's own ID cookie and a friendly name. No IP addresses are kept (v37). */
+  /**
+   * The IP address a request came from (v44: kept in the owner's sign-in log). When the bot's own
+   * computer passes the request on (Tailscale Serve/Funnel), the real address is in X-Forwarded-For.
+   */
+  const ipOf = (req) => {
+    const plain = (a) => String(a || '').trim().replace(/^::ffff:/i, '');
+    const direct = plain(req.socket && req.socket.remoteAddress);
+    const local = direct === '127.0.0.1' || direct === '::1';
+    const fwd = local ? plain(String(req.headers['x-forwarded-for'] || '').split(',')[0]) : '';
+    const isIp = (a) => require('node:net').isIP(a) !== 0;
+    const ip = fwd && isIp(fwd) ? fwd : direct;
+    return isIp(ip) ? ip : '';
+  };
+  /** Where a request came from: the browser's own ID cookie, a friendly name and the IP address. */
   const deviceOf = (req) => {
     const m = /(?:^|;\s*)dd=([a-f0-9]{32})/.exec(req.headers.cookie || '');
-    return { id: m ? m[1] : null, label: deviceName(req.headers['user-agent']) };
+    return { id: m ? m[1] : null, label: deviceName(req.headers['user-agent']), ip: ipOf(req) };
   };
 
   /** Logs someone in: a session cookie, plus a lasting device cookie so new devices can be spotted. */
+  const LOCKED_MESSAGE = () => `This account is locked after too many wrong passwords. Ask ${users.ownerName} (the owner) to unlock it.`;
+  /** A staff account was just locked: note it and tell the owner. */
+  function accountLocked(name, device, now, ip = '') {
+    record(name, 'Account locked', `Too many wrong passwords · ${device}`, false);
+    signins.add('failed', name, { device, ip, note: 'Account locked: the owner has to unlock it' }, now);
+    log.log(`Dashboard: ${name}'s account is locked after too many wrong passwords. Unlock it on Staff accounts.`);
+    if (ctx.push) ctx.push.notify('logins', { title: 'Account locked', body: `${name} is locked after too many wrong passwords. Unlock it on Staff accounts.`, url: '/#staff' }, { only: users.ownerName, allowed: () => true }).catch(() => {});
+  }
+
   function finishLogin(req, res, account, now, backupLeft = null) {
     const token = crypto.randomBytes(32).toString('hex');
     const dev = deviceOf(req);
     const deviceId = dev.id || crypto.randomBytes(16).toString('hex');
-    sessions.set(hashToken(token), { expiry: now + SESSION_MS, user: account.name, fp: accountFp(account.name), created: now, lastSeen: now, device: dev.label });
+    sessions.set(hashToken(token), { expiry: now + SESSION_MS, user: account.name, fp: accountFp(account.name), created: now, lastSeen: now, device: dev.label, ip: dev.ip });
     saveSessions();
     log.log(`Dashboard: ${account.name} logged in.`);
     record(account.name, 'Logged in', dev.label);
     const isNew = ctx.security.noteDevice(account.name, deviceId, dev.label, now);
-    signins.add('in', account.name, { device: dev.label, newDevice: isNew && ctx.security.rec(account.name).devices.length > 1, twoStep: ctx.security.hasTwoStep(account.name) }, now);
+    signins.add('in', account.name, { device: dev.label, ip: dev.ip, newDevice: isNew && ctx.security.rec(account.name).devices.length > 1, twoStep: ctx.security.hasTwoStep(account.name) }, now);
     if (isNew) alertNewDevice(account, dev).catch((err) => log.error(`Dashboard: couldn't send the new-device alert (${err.message}).`));
     const cookies = [
       `dash=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`,
@@ -1412,7 +1434,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         qrLogins.delete(str(body.id, 30));
         const acc = users.get(q.approvedBy);
         if (!acc || !acc.enabled) return send(res, 403, { error: 'That account is switched off.' });
-        signins.add('in', acc.name, { device: deviceOf(req).label, note: 'Approved from their phone' });
+        signins.add('in', acc.name, { device: deviceOf(req).label, ip: ipOf(req), note: 'Approved from their phone' });
         return finishLogin(req, res, acc, Date.now());
       }
       if (route === '/api/login' && req.method === 'POST') {
@@ -1424,12 +1446,18 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         const known = users.get(name); // for the sign-in log: the proper name, if the account exists
         const who = known ? known.name : name;
         const devName = deviceOf(req).label;
-        if (recent.length >= 5 || allFailures.length >= 30) {
-          if (name) signins.add('failed', who, { device: devName, note: 'Too many wrong passwords (waiting 10 minutes)' }, now);
+        if (users.isLocked(name)) {
+          signins.add('failed', who, { device: devName, ip: ipOf(req), note: 'Account locked (too many wrong passwords)' }, now);
+          return send(res, 403, { error: LOCKED_MESSAGE(), locked: true });
+        }
+        // Real staff accounts are locked after 5 wrong passwords, so the all-names limit only
+        // applies to names that aren't accounts (a flood of guesses can't lock everyone out).
+        if (recent.length >= 5 || (allFailures.length >= 30 && !known)) {
+          if (name) signins.add('failed', who, { device: devName, ip: ipOf(req), note: 'Too many wrong passwords (waiting 10 minutes)' }, now);
           return send(res, 429, { error: 'Too many wrong passwords. Wait 10 minutes.' });
         }
         if (require('./more/guard').isPanic(ctx) && !users.isOwner(name)) {
-          signins.add('failed', who, { device: devName, note: 'Dashboard locked (panic button)' }, now);
+          signins.add('failed', who, { device: devName, ip: ipOf(req), note: 'Dashboard locked (panic button)' }, now);
           return send(res, 403, { error: 'The dashboard is locked by the owner right now. Try again later.' });
         }
         const account = users.check(name, body.password);
@@ -1438,16 +1466,22 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           failures.set(name, recent);
           allFailures.push(now);
           if (name) record(name, 'Wrong password', '', false);
-          if (name) signins.add('failed', who, { device: devName, note: known ? 'Wrong password' : 'No account with that name' }, now);
+          if (name) signins.add('failed', who, { device: devName, ip: ipOf(req), note: known ? 'Wrong password' : 'No account with that name' }, now);
+          const w = users.wrongPassword(name, now);
+          if (w && w.justLocked) {
+            accountLocked(who, devName, now, ipOf(req));
+            return send(res, 403, { error: LOCKED_MESSAGE(), locked: true });
+          }
           return send(res, 401, { error: 'Wrong username or password.' });
         }
         failures.delete(name);
+        users.clearFailed(account.name);
         if (!account.enabled) {
-          signins.add('failed', account.name, { device: devName, note: 'Account switched off' }, now);
+          signins.add('failed', account.name, { device: devName, ip: ipOf(req), note: 'Account switched off' }, now);
           return send(res, 403, { error: 'This account has been switched off. Ask an admin.' });
         }
         if (users.tempExpired(account.name, now)) {
-          signins.add('failed', account.name, { device: devName, note: 'Temporary password ran out' }, now);
+          signins.add('failed', account.name, { device: devName, ip: ipOf(req), note: 'Temporary password ran out' }, now);
           return send(res, 403, { error: 'Your temporary password has run out. Ask an admin to send you a new one.' });
         }
         // Two-step login: the password was right, now the code from their app.
@@ -1468,18 +1502,26 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         if (t.tries > 5) {
           loginTickets.delete(str(body.ticket, 64));
           record(t.user, 'Too many wrong two-step codes', '', false);
-          signins.add('failed', t.user, { device: deviceOf(req).label, note: 'Too many wrong two-step codes', twoStep: true }, now);
+          signins.add('failed', t.user, { device: deviceOf(req).label, ip: ipOf(req), note: 'Too many wrong two-step codes', twoStep: true }, now);
           return send(res, 429, { error: 'Too many wrong codes. Log in again.', restart: true });
         }
         const account = users.get(t.user);
         if (!account || !account.enabled) return send(res, 401, { error: 'Log in again.', restart: true });
+        if (account.locked) { loginTickets.delete(str(body.ticket, 64)); return send(res, 403, { error: LOCKED_MESSAGE(), locked: true, restart: true }); }
         const v = ctx.security.verify(account.name, body.code, now);
         if (!v.ok) {
           record(account.name, 'Wrong two-step code', '', false);
-          signins.add('failed', account.name, { device: deviceOf(req).label, note: 'Wrong two-step code', twoStep: true }, now);
+          signins.add('failed', account.name, { device: deviceOf(req).label, ip: ipOf(req), note: 'Wrong two-step code', twoStep: true }, now);
+          const w = users.wrongPassword(account.name, now, 'wrong passwords or two-step codes');
+          if (w && w.justLocked) {
+            loginTickets.delete(str(body.ticket, 64));
+            accountLocked(account.name, deviceOf(req).label, now, ipOf(req));
+            return send(res, 403, { error: LOCKED_MESSAGE(), locked: true, restart: true });
+          }
           return send(res, 401, { error: "That code isn't right. Type the newest 6-digit code from your app (or a backup code)." });
         }
         loginTickets.delete(str(body.ticket, 64));
+        users.clearFailed(account.name);
         if (v.usedBackup) record(account.name, 'Used a backup code', `${v.backupLeft} left`);
         return finishLogin(req, res, account, now, v.usedBackup ? v.backupLeft : null);
       }
@@ -1575,7 +1617,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         sessions.delete(session.key);
         saveSessions();
         record(account.name, 'Logged out');
-        signins.add('out', account.name, { device: (ending && ending.device) || deviceOf(req).label });
+        signins.add('out', account.name, { device: (ending && ending.device) || deviceOf(req).label, ip: ipOf(req) });
         return send(res, 200, { ok: true }, { 'Set-Cookie': 'dash=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
       }
       if (route === '/api/overview' && req.method === 'GET') {
@@ -1678,9 +1720,16 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           message = `Account ${made.name} made with ${made.perms.length} of ${PERMISSIONS.length} permissions${made.require2fa ? ' (two-step login required)' : ''}. Give them the username and password. They link their Roblox account themselves in My account.`;
         } else if (op === 'temppassword') {
           const t = users.setTemporary(target);
+          if (account.owner && users.isLocked(t.name)) { users.unlock(t.name); failures.delete(t.name.toLowerCase()); record(account.name, 'Account unlocked', `${t.name} (new temporary password)`); }
           endSessionsOf(t.name, 'Given a new temporary password');
           record(account.name, 'Temporary password made', t.name);
           return send(res, 200, { ok: true, message: `New temporary password made for ${t.name}. They're logged out everywhere. Send them the details now: it's only shown this once.`, welcome: { name: t.name, password: t.password, link: inviteBase(), linkIsLocal: baseIsLocal(), until: t.until, reset: true, require2fa: Boolean((users.get(t.name) || {}).require2fa) && !ctx.security.hasTwoStep(t.name), group: await groupName().catch(() => '') } });
+        } else if (op === 'unlock') {
+          if (!account.owner) throw new UserError('Only the owner can unlock a locked account.');
+          const u = users.unlock(target);
+          failures.delete(u.name.toLowerCase());
+          record(account.name, 'Account unlocked', u.name);
+          return send(res, 200, { ok: true, message: `${u.name} is unlocked and can log in again. If they've forgotten their password, press Reset password too.` });
         } else if (op === 'viewonly') {
           const changed = users.setViewOnly(target, body.on === true);
           endSessionsOf(changed.name, 'Access changed');
@@ -2019,6 +2068,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         if (body.look === true) return send(res, 200, { code: q.code, device: q.device });
         if (q.approvedBy) return send(res, 409, { error: 'That code has already been used.' });
         if (wantCode.replace('-', '') !== q.code.replace('-', '')) return send(res, 400, { error: "The numbers don't match. Check the other screen." });
+        if (users.isLocked(account.name)) return send(res, 403, { error: LOCKED_MESSAGE() });
         q.approvedBy = account.name;
         record(account.name, 'Logged in another device', q.device);
         return send(res, 200, { ok: true, message: `Logged in on ${q.device}. It opens in a few seconds.` });

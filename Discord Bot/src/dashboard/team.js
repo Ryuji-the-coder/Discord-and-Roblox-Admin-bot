@@ -34,6 +34,7 @@
     const r = await api('/api/team/types');
     types = r.types;
     const groups = [...new Set(Object.values(types).map((t) => t.group))];
+    if (!group && type && types[type]) group = types[type].group;
     if (!group || !groups.includes(group)) group = groups[0];
     const gbox = $('tmGroups');
     gbox.replaceChildren(...groups.map((g) => {
@@ -511,5 +512,12 @@
     if (!who) badgeFor = null;
   }, 1000);
   setInterval(() => { if (typeof me !== 'undefined' && me) refreshBadge(); }, 120_000);
-  window.TEAM = { visit, refreshBadge };
+  /** Opens Team space on one list (used by Search). */
+  function open(wantType) {
+    type = wantType;
+    group = null;
+    showPage('teamspace');
+    setTimeout(() => { if (types[wantType]) { group = types[wantType].group; type = wantType; drawTabs(); loadList().catch(fail); } }, 400);
+  }
+  window.TEAM = { visit, refreshBadge, open };
 })();

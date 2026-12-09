@@ -234,6 +234,7 @@ function loader(buttonId, fn) {
 // ---------------------------------------------------------------- sections (sidebar)
 
 const PAGE_TITLES = {
+  search: 'Search',
   adminlog: 'Admin log',
   system: 'System',
   gametools: 'Game editors',
@@ -348,6 +349,7 @@ function showPage(page, { push = true } = {}) {
   if (window.BIG) window.BIG.visit(page).catch((err) => toast(err.message, false));
   if (window.TEAM) window.TEAM.visit(page).catch((err) => toast(err.message, false));
   if (window.CUSTOM) window.CUSTOM.visit(page).catch((err) => toast(err.message, false));
+  if (window.SEARCH) window.SEARCH.visit(page);
 }
 
 const EVERY_VISIT = { adminlog: () => Promise.all([loadAdminLog(), loadOwnerTools().catch(() => {})]), addons: () => loadAddons(), activity: () => loadStaffActivity(), apps: () => loadApps() };
@@ -642,6 +644,10 @@ async function loadAccounts() {
     left.append(document.createTextNode(` ${a.owner ? 'settings.txt login · always full access' : `${accessSummary(a)}${a.createdBy ? ` · added by ${a.createdBy}` : ''}`}${a.roblox ? ` · Roblox: ${a.roblox.name}` : ''}${a.discordId ? ` · Discord ID ${a.discordId}` : ''}`));
     if (a.require2fa && !a.twoStep && !a.owner) left.append(el('span', ' · 🔐 must set up two-step login', 'muted'));
     if (a.viewOnly) left.append(el('span', ' · 👁 view only', 'muted'));
+    if (a.locked) {
+      li.classList.add('locked');
+      left.append(el('span', ` · 🔒 Locked after too many wrong passwords${a.lockedAt ? ` (${when(a.lockedAt)})` : ''}${me && me.owner ? '' : '. Only the owner can unlock it.'}`, 'warn-text acc-locked'));
+    }
     if (a.mustChange) {
       const gone = a.tempUntil && a.tempUntil < Date.now();
       left.append(el('span', gone ? ' · ⌛ temporary password ran out (send new login details)' : ` · ⏳ hasn't chosen a password yet (temporary one works until ${new Date(a.tempUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})`, gone ? 'warn-text' : 'muted'));
@@ -659,6 +665,11 @@ async function loadAccounts() {
         right.append(b);
         return b;
       };
+      if (a.locked && me && me.owner) {
+        mk('🔓 Unlock', 'primary acc-unlock', () => {
+          if (window.confirm(`Unlock ${a.name}? They can log in again with their password.`)) accountOp({ op: 'unlock', name: a.name });
+        });
+      }
       let editor = null;
       const editBtn = mk('Edit access', 'primary', () => {
         if (editor) {
@@ -2927,7 +2938,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (r.backupLeft !== null && r.backupLeft !== undefined) toast(`You used a backup code. ${r.backupLeft} left: make new ones in My account.`, r.backupLeft > 2);
     } catch (err) {
       $('loginError').textContent = err.message;
-      if (/Log in again/.test(err.message)) resetLoginStep();
+      if (/Log in again|account is locked/.test(err.message)) resetLoginStep();
     } finally {
       $('loginButton').disabled = false;
     }

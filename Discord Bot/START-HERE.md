@@ -644,7 +644,7 @@ Again, dashboard only. Nothing to switch on.
 * **Sign-ins** (bottom of the **Admin log** page):
   * **Signed in now** lists each account's devices, with a **Sign out** button.
   * **History** shows who signed in or out, when, the device, whether it was a new device, whether two-step was used, and failed attempts (wrong password, wrong code, switched off). You can filter it by account, type and date. It's kept for 90 days.
-  * **IP addresses are no longer kept anywhere.** Old ones were removed from the Admin log when you updated.
+  * **IP addresses** (since v44): each sign-in, failed attempt and sign-out shows the IP address it came from. Only the owner sees them, and they're deleted with the rest of the history after 90 days.
 * **My account** > **Owner tools**:
   * **Who has seen the team notice.**
   * **Login page message.**
@@ -861,6 +861,39 @@ Click **Toolbox** (under Staff tools): Discord time stamps, Discord message prev
 
 Click **Analytics** (under Admin): actions and logins per day, failed logins, most common actions, most active staff, most common reasons and when the dashboard is busiest.
 For **group and Discord member growth**, go to **Add-ons** > **Player count history** and switch it **on**. It notes the member counts once a day.
+
+## Step 29: Search, account lock and IP addresses (v44)
+
+### Search (everyone)
+
+Click **Search** at the top of the menu (or press **Ctrl+K**, or tap **⌕** at the top, on any page).
+
+1. Type what you're looking for, for example `two-step`, `ban`, `colours`, a player's name or a case number.
+2. Results show straight away, grouped: **Players**, **Pages**, **Settings, buttons and help**, then saved things (cases, appeals, bug reports, tickets, Team space, handbook, staff accounts, your notes).
+3. Tap a result. For a setting or button, the dashboard opens that page and flashes it yellow so you can see it.
+4. The chips under the box (**Pages & settings**, **Players**, **Cases & reports**, **Team & staff**, **My things**) narrow it down.
+
+Everyone only sees what their account is allowed to see.
+
+### Account lock (staff accounts)
+
+* If someone types the wrong password **5 times in a row** for a staff account, that account is **locked**. Wrong two-step codes count too.
+* While it's locked, even the right password won't work. The login page says: *"This account is locked after too many wrong passwords. Ask <owner name> (the owner) to unlock it."* (with your DASHBOARD_USERNAME)
+* A right password before the 5th try starts the count again.
+* **Your owner login (the one in settings.txt) is never locked.** It still has the 10-minute wait after 5 wrong passwords.
+
+**To unlock an account (owner only):**
+
+1. You get a notification (🔔 at the top: **Locked staff accounts**).
+2. Click it, or go to **Staff accounts**. The locked account has **🔒 Locked**.
+3. Press **🔓 Unlock**, then **OK**.
+4. If they've forgotten their password, press **Send new login details** as well. (When you do this, it also unlocks the account.)
+
+Admins can see that an account is locked, but only you can unlock it.
+
+### IP addresses (owner only)
+
+**Admin log** > **Sign-ins** (at the bottom) has an **IP address** column again, for every sign-in, failed attempt and sign-out. **Signed in now** shows it too. On Tailscale, these are the `100.x.x.x` addresses of each device. Like the rest of the sign-in history, they're deleted after 90 days.
 
 ## Admin log (owner only)
 

@@ -795,3 +795,19 @@ body.look-bg-forest { background: radial-gradient(ellipse at top, rgba(60, 190, 
 body.look-bg-candy { background: radial-gradient(ellipse at top left, rgba(255, 110, 200, .2), transparent 55%), radial-gradient(ellipse at bottom right, rgba(120, 140, 255, .2), transparent 55%), var(--bg); background-attachment: fixed; }
 body.look-bg-night { background: radial-gradient(1px 1px at 20% 30%, rgba(255,255,255,.7), transparent), radial-gradient(1px 1px at 70% 20%, rgba(255,255,255,.5), transparent), radial-gradient(1.5px 1.5px at 40% 80%, rgba(255,255,255,.6), transparent), radial-gradient(1px 1px at 85% 65%, rgba(255,255,255,.5), transparent), radial-gradient(ellipse at top, rgba(110, 80, 200, .25), transparent 60%), var(--bg); background-attachment: fixed; background-size: 400px 400px, 300px 300px, 500px 500px, 350px 350px, 100% 100%, 100% 100%; }
 body[class*="look-bg-"] .content { background: transparent; }
+
+/* v44 Search */
+.sr-form { display: flex; gap: .5rem; }
+.sr-form input { flex: 1; font-size: 1.05rem; min-width: 0; }
+.sr-chips { margin: .7rem 0 .3rem; display: flex; flex-wrap: wrap; gap: .35rem; }
+.sr-results { display: grid; gap: .8rem; margin-top: .8rem; }
+.sr-group h3 { margin: 0 0 .4rem; }
+.sr-count { font-size: .75rem; color: var(--muted); background: var(--raised); border-radius: 999px; padding: .05rem .5rem; vertical-align: middle; }
+.sr-list { list-style: none; margin: 0; padding: 0; }
+.sr-item { width: 100%; text-align: left; background: transparent; border-color: transparent; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; white-space: normal; }
+.sr-item:hover, .sr-item:focus-visible { background: var(--raised-hover); border-color: var(--edge); }
+.sr-item mark { background: rgba(255, 200, 60, .35); color: inherit; border-radius: 3px; padding: 0 1px; }
+.sr-sub { color: var(--muted); font-size: .8rem; }
+.sr-when { color: var(--muted); font-size: .75rem; margin-left: auto; }
+.search-flash { outline: 3px solid #f5b83d; outline-offset: 3px; border-radius: 6px; transition: outline-color 2s; }
+.accounts li.locked { border-left: 3px solid var(--danger, #e5484d); }
