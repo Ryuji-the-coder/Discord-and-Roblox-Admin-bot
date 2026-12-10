@@ -1394,7 +1394,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       if (!route.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
 
       // Writes must come from the dashboard page itself (stops other websites sending requests).
-      const pictureUpload = (route === '/api/appicon' || route === '/api/myavatar' || route === '/api/botupdate' || route === '/api/evidence') && String(req.headers['content-type'] || '') === 'application/octet-stream';
+      const pictureUpload = (route === '/api/appicon' || route === '/api/myavatar' || route === '/api/botupdate' || route === '/api/evidence' || route === '/api/placepublish') && String(req.headers['content-type'] || '') === 'application/octet-stream';
       if ((req.method === 'POST' || req.method === 'DELETE') && (req.headers['x-dashboard'] !== '1' || (!pictureUpload && req.method === 'POST' && !String(req.headers['content-type'] || '').startsWith('application/json')))) {
         return send(res, 403, { error: 'Forbidden' });
       }
@@ -2105,6 +2105,49 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         }
         ops.restartSoon(1500);
         return send(res, 200, { ok: true, message: `Updated to ${info.version || 'the new version'}.${note} The bot is restarting: this page reconnects in about 20 seconds.` });
+      }
+      // v47: publish a place file (.rbxl/.rbxlx saved from Studio) to one of the games, from the dashboard
+      if (route === '/api/placepublish') {
+        if (!account.owner) return send(res, 403, { error: 'Only the owner can publish game updates.' });
+        const games = [];
+        for (const id of [ctx.config.universeId, ...(ctx.config.gameUniverseIds || []), ctx.config.trainingUniverseId, ctx.config.quizUniverseId].map((x) => String(x || '')).filter((x) => /^\d+$/.test(x))) {
+          if (!games.some((g) => g.universeId === id)) games.push({ universeId: id });
+        }
+        if (req.method === 'GET') {
+          for (const g of games) {
+            const info = await ctx.roblox.getGame(g.universeId).catch(() => null);
+            g.name = info ? info.name : `Game ${g.universeId}`;
+            g.rootPlaceId = info && info.rootPlaceId ? String(info.rootPlaceId) : '';
+            g.restart = g.universeId === String(ctx.config.universeId) ? 'main' : (ctx.config.gameUniverseIds || []).map(String).includes(g.universeId) ? g.universeId : '';
+          }
+          return send(res, 200, { games, apiKey: Boolean(ctx.config.apiKey) });
+        }
+        if (req.method !== 'POST') return send(res, 405, { error: 'Use the form.' });
+        const buf = await new Promise((resolve, reject) => {
+          const chunks = [];
+          let size = 0;
+          req.on('data', (c) => {
+            size += c.length;
+            if (size > 100 * 1024 * 1024) { reject(new UserError('That place file is over 100 MB, which is the most Roblox accepts this way. Publish it from Studio instead.')); req.destroy(); } else chunks.push(c);
+          });
+          req.on('end', () => resolve(Buffer.concat(chunks)));
+          req.on('error', reject);
+        });
+        if (!ctx.config.apiKey) throw new UserError('Fill in ROBLOX_API_KEY in settings.txt (System > Settings) first.');
+        if (!users.check(account.name, decodeURIComponent(String(req.headers['x-confirm-password'] || '')))) return send(res, 403, { error: "That password isn't right." });
+        const universeId = String(req.headers['x-universe'] || '');
+        const placeId = String(req.headers['x-place'] || '').trim();
+        const publish = String(req.headers['x-publish'] || '1') !== '0';
+        const fileName = decodeURIComponent(String(req.headers['x-file-name'] || 'place file')).replace(/[^\w .()-]/g, '').slice(0, 80) || 'place file';
+        if (!games.some((g) => g.universeId === universeId)) throw new UserError('Pick one of your games.');
+        if (!/^\d{3,20}$/.test(placeId)) throw new UserError('Type the Place ID (the number in the game\'s web address).');
+        const version = await ctx.cloud.publishPlace(universeId, placeId, buf, { publish });
+        const gameInfo = await ctx.roblox.getGame(universeId).catch(() => null);
+        const gameName = gameInfo ? gameInfo.name : `game ${universeId}`;
+        const mb = (buf.length / 1048576).toFixed(1);
+        record(account.name, publish ? 'Published a game update' : 'Saved a game version', `${gameName} · place ${placeId} · version ${version ?? '?'} · ${fileName} (${mb} MB)`);
+        await postLog(client, ctx.config, buildLogEmbed({ action: publish ? 'Roblox game: new version published' : 'Roblox game: new version saved (not published)', target: `${gameName}\nPlace ${placeId}`, by: `${account.name} (dashboard)`, details: `Version ${version ?? '?'} · ${fileName} (${mb} MB)`, color: COLORS.info }));
+        return send(res, 200, { ok: true, version, publish, message: publish ? `Published ${gameName} (version ${version ?? '?'}). New servers start with it straight away. Players already in a server keep the old version until that server closes or you restart the servers.` : `Saved as version ${version ?? '?'} of ${gameName}, without publishing it. Players won't see it until it's published (in Studio, or here with "Publish" ticked).` });
       }
       // Evidence pictures for a player's record
       if (route === '/api/evidence' && req.method === 'POST') {

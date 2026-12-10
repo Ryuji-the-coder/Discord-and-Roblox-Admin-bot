@@ -962,6 +962,34 @@ Anything the bot does that changes something is now logged. Commands that didn't
 
 From then on, every log entry from your main server also goes into the HR log channel, with a **Server** line saying where it came from. Things done in the HR server go into the HR log channel as before. Your main server's log channel works the same as always.
 
+## Step 32: Publish a game update from the dashboard (v47)
+
+You can publish a new version of a game from the dashboard (and the Android app), without opening Studio again to publish. Owner only.
+
+### One time: let the API key publish
+
+1. Go to **create.roblox.com** > **Open Cloud** > **API Keys** and click your bot's key > **Edit**.
+2. Under **Access Permissions**, add **universe** (also called **Universes**). Pick each game you want to publish to and tick **publish**.
+3. Add **universe-places** too, pick the same games and tick **write**. This lets you save a version without publishing it.
+4. Press **Save**. The key itself doesn't change, so you don't need to touch settings.txt.
+
+### Each time you update a game
+
+1. In Roblox Studio, open the game and make your changes.
+2. Click **File** > **Save to File** and save the **.rbxl** file (somewhere you can find it, or iCloud/Google Drive to use your phone).
+3. On the dashboard, go to **System** > **Publish a game update**.
+4. Pick the **Game**. The **Place ID** fills in by itself for the game's start place.
+5. Under **Place file**, pick the .rbxl file.
+6. Leave **Publish it for players** ticked (untick it to only save a version that players don't see yet).
+7. Press **Publish**, then **OK**, and type your password.
+8. When it says **Published**, press **Restart this game's servers now** so players already in the game rejoin into the new version. (New servers get it straight away.)
+
+Good to know:
+* It replaces the **whole place** with the file, so always upload the file you just saved from your newest Studio copy.
+* The most Roblox accepts this way is 100 MB. Bigger games: publish from Studio.
+* Each publish is in the **Admin log** and the **Bot log**.
+* If it says the API key **isn't allowed to publish this game**, do the one-time steps above for that game.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:
