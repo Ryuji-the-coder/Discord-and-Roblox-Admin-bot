@@ -217,11 +217,26 @@ public class MainActivity extends Activity {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
             try {
-                Intent pick = params.createIntent();
-                Intent chooser = Intent.createChooser(pick, "Choose a picture");
-                // Offer the camera too, for pictures (e.g. evidence)
+                // Pictures (e.g. evidence) also offer the camera. Any other file (a bot update zip,
+                // a .rbxl game file for "Publish a game update") opens the phone's files instead.
                 boolean images = false;
-                for (String t : params.getAcceptTypes()) if (t == null || t.isEmpty() || t.startsWith("image")) images = true;
+                boolean onlyImages = true;
+                for (String t : params.getAcceptTypes()) {
+                    if (t == null || t.isEmpty()) { onlyImages = false; continue; }
+                    for (String one : t.split(",")) {
+                        String x = one.trim();
+                        if (x.startsWith("image")) images = true;
+                        else if (!x.isEmpty()) onlyImages = false;
+                    }
+                }
+                Intent pick = params.createIntent();
+                if (!images) {
+                    // Any kind of file (Android doesn't know .rbxl, so don't filter by type)
+                    pick = new Intent(Intent.ACTION_GET_CONTENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                }
+                Intent chooser = Intent.createChooser(pick, images && onlyImages ? "Choose a picture" : "Choose a file");
                 cameraUri = null;
                 if (images) {
                     try {
