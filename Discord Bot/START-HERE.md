@@ -930,6 +930,38 @@ Good to know:
 * The Roblox group, games, points, shifts and training are shared by both servers.
 * A server listed in EXTRA_SERVER_IDS is always on (its switch on Add-ons > Discord servers is greyed out). To turn it off, take it out of that line.
 
+## Step 31: The Bot log, and copying every log to your HR server (v46)
+
+### The Bot log page
+
+Click **Bot log** in the menu (under **Admin**). Anyone with the **See lists** permission can open it.
+
+It shows everything the bot logs, from **every** Discord server and the dashboard, newest first:
+* Bans, kicks, warnings, timeouts and strikes (Discord, the Roblox group and the game)
+* Promotions, demotions and rank changes
+* Shifts and training: hosted, claimed, unclaimed and concluded
+* Game actions, raid lockdowns, staff-only mode, points boosts, the panic button, temporary ranks, giveaways and more
+
+Each entry says **what** happened, **who** it was about, **who did it**, the **reason**, which **server** it happened in and the **case number** (if cases are on).
+
+* **Filters:** Server, Kind, Search (a name, reason or case number), Done by, From and To. Press **Clear filters** to see everything again.
+* New entries appear by themselves while the page is open (every 20 seconds).
+* **Download (CSV)** gives a spreadsheet of what's shown.
+* Kept for 180 days.
+
+Anything the bot does that changes something is now logged. Commands that didn't post a log entry before (for example /raid, /gamelock, /doublepoints, /panic, /temp, /channelhours and /giveaway) now always do. Look-only commands (like /ranks or /userinfo) aren't logged.
+
+### Copy every log into the HR server's log channel
+
+1. Do Step 30 first (the HR server in EXTRA_SERVER_IDS).
+2. Tap the **⇄** button at the top so it shows **HR**.
+3. Go to **Add-ons**. In **Roles and channels for (your HR server)**:
+   * Pick the HR **Log channel**.
+   * Tick **Copy every log from all your servers into this log channel**.
+4. Press **Save roles and channels**.
+
+From then on, every log entry from your main server also goes into the HR log channel, with a **Server** line saying where it came from. Things done in the HR server go into the HR log channel as before. Your main server's log channel works the same as always.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:

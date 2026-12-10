@@ -57,6 +57,7 @@ const FILES = {
   '/team.js': ['team.js', 'text/javascript; charset=utf-8'],
   '/custom.js': ['custom.js', 'text/javascript; charset=utf-8'],
   '/search.js': ['search.js', 'text/javascript; charset=utf-8'],
+  '/botlog.js': ['botlog.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
   '/icon-192.png': ['icon-192.png', 'image/png'],

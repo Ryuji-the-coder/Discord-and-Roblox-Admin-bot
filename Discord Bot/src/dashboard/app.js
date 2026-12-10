@@ -235,6 +235,7 @@ function loader(buttonId, fn) {
 
 const PAGE_TITLES = {
   search: 'Search',
+  botlog: 'Bot log',
   adminlog: 'Admin log',
   system: 'System',
   gametools: 'Game editors',
@@ -382,6 +383,7 @@ function showPage(page, { push = true } = {}) {
   if (window.TEAM) window.TEAM.visit(page).catch((err) => toast(err.message, false));
   if (window.CUSTOM) window.CUSTOM.visit(page).catch((err) => toast(err.message, false));
   if (window.SEARCH) window.SEARCH.visit(page);
+  if (window.BOTLOG) window.BOTLOG.visit(page);
 }
 
 const EVERY_VISIT = { adminlog: () => Promise.all([loadAdminLog(), loadOwnerTools().catch(() => {})]), addons: () => loadAddons(), activity: () => loadStaffActivity(), apps: () => loadApps() };
@@ -1890,6 +1892,7 @@ function drawServerSettings(info) {
     { key: 'logChannelId', type: 'channel', label: main ? 'Log channel' : 'Log channel (empty = your main server\'s log channel)' },
     { key: 'announcementChannelId', type: 'channel', label: main ? 'Announcement channel (/announce, shifts and training)' : 'Announcement channel (for /announce)' },
   ];
+  if (!main) fields.push({ key: 'copyAllLogs', type: 'toggle', label: 'Copy every log from all your servers into this log channel', help: 'Bans, kicks, ranks, shift and training claims, game actions and more from your main server are copied here too (marked with which server they came from). Pick a log channel above for this to work.' });
   if (main) {
     fields.push(
       { key: 'sessionReminderChannelId', type: 'channel', label: 'Session reminder channel (pings 20 minutes before; optional)' },

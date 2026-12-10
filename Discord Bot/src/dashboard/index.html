@@ -20,6 +20,7 @@
 <script src="/team.js" defer></script>
 <script src="/custom.js" defer></script>
 <script src="/search.js" defer></script>
+<script src="/botlog.js" defer></script>
 </head>
 <body>
 
@@ -160,6 +161,7 @@
       <button type="button" data-page="records" data-perm="lists"><span class="ico" aria-hidden="true">☰</span>Lists &amp; records</button>
       <button type="button" data-page="apps" data-perm="lists ranks"><span class="ico" aria-hidden="true">✉</span>Applications &amp; tickets</button>
       <p class="nav-group">Admin</p>
+      <button type="button" data-page="botlog" data-perm="lists accounts"><span class="ico" aria-hidden="true">📜</span>Bot log</button>
       <button type="button" data-page="staff" data-perm="accounts"><span class="ico" aria-hidden="true">⚙</span>Staff accounts</button>
       <button type="button" data-page="adminlog" data-perm="owner"><span class="ico" aria-hidden="true">☰</span>Admin log</button>
       <button type="button" data-page="system" data-perm="owner"><span class="ico" aria-hidden="true">⚙</span>System</button>
@@ -1126,6 +1128,26 @@
     </section>
 
     <!-- ------------------------------ STAFF ACCOUNTS ------------------------------ -->
+    <section class="page" data-page="botlog" hidden>
+      <div class="card">
+        <h2>Bot log</h2>
+        <p class="muted small">Everything the bot logs, from every Discord server and this dashboard: bans, kicks, warnings, strikes, ranks, shift and training claims, game actions, lockdowns and more. New entries appear by themselves. Kept for 180 days.</p>
+        <div class="row-fields bl-filters">
+          <label id="blServerWrap" class="field" hidden>Server<select id="blServer"><option value="">All servers</option></select></label>
+          <label class="field">Kind<select id="blKind"><option value="">Everything</option></select></label>
+          <label class="field">Search<input id="blQ" type="search" maxlength="80" placeholder="Name, reason, case number…"></label>
+          <label class="field">Done by<input id="blWho" maxlength="60" placeholder="Staff name"></label>
+          <label class="field">From<input id="blFrom" type="date"></label>
+          <label class="field">To<input id="blTo" type="date"></label>
+        </div>
+        <div class="buttons spaced"><button type="button" id="blClear">Clear filters</button><button type="button" id="blCsv">Download (CSV)</button><span id="blCount" class="muted small"></span></div>
+      </div>
+      <div class="card">
+        <ul id="blList" class="bl-list"></ul>
+        <button type="button" id="blMore" class="spaced" hidden>Show more</button>
+      </div>
+    </section>
+
     <section class="page" data-page="staff" hidden>
       <div class="grid">
         <section class="card wide" id="accountsCard" data-perm="accounts">

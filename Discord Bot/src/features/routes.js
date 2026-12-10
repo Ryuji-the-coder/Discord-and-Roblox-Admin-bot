@@ -486,6 +486,7 @@ const HANDLERS = {
   ...require('../dash/routes'), // v36 (dashboard only)
   ...require('../big/routes'), // v42
   ...require('../team/routes'), // v43
+  ...require('./botLogRoutes'), // v46
 };
 
 module.exports = { handle, HANDLERS };

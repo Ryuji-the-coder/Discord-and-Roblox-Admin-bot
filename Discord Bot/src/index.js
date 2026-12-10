@@ -247,6 +247,7 @@ async function main() {
   const wire = (cl) => {
   cl.once(Events.ClientReady, async (c) => {
     console.log(`Discord: logged in as ${c.user.tag}`);
+    require('./features/botLog').install(ctx, c); // v46: dashboard Bot log + copies to an "every log" channel
     checkTempBans();
     startDashboard(ctx, c);
     startAddons(ctx, c);

@@ -86,7 +86,11 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
     }
 
     try {
-      await command.execute(interaction, ctx);
+      // v46: commands that change something are always logged. Most log themselves; any that
+      // didn't post a log entry while running get a short one here (from their reply).
+      const watch = autoLogWatch(interaction);
+      await logRun.run(watch.state, () => command.execute(interaction, ctx));
+      await autoLog(interaction, ctx, command, watch).catch(() => {});
     } catch (err) {
       const expected = err instanceof UserError || err instanceof RobloxError;
       if (!expected) console.error(`[/${interaction.commandName}]`, err);
@@ -98,4 +102,71 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
   };
 }
 
-module.exports = { createInteractionHandler, isAllowed, addonOn };
+// ---------------------------------------------------------------- v46 automatic log entries
+
+const { AsyncLocalStorage } = require('node:async_hooks');
+/** While a command runs: did it post a log entry itself? (util.postLog marks it.) */
+const logRun = new AsyncLocalStorage();
+
+/** Commands that only show information, or are a member's own (they never change anything for others). */
+const NO_AUTO_LOG = new Set([
+  'userinfo', 'warnings', 'invites', 'translate', 'Translate to English', 'gamestatus', 'level', 'mydata', 'case',
+  'botstatus', 'groupbans', 'groupinfo', 'joinrequests', 'modstats', 'rankmembers', 'ranks', 'sessions', 'rule',
+  'servers', 'staff', 'remindme', 'birthday', 'review', 'apply', 'ticket', 'appeal', 'bug', 'suggest', 'kudos',
+  'reply', 'shift', 'update', 'verify', 'history', 'strikes', 'notes', 'whois', 'profile', 'help', 'stats',
+  'gamebans', 'ingame', 'moderators', 'quizblacklisted', 'quizpending', 'grouplog', 'activity',
+]);
+/** Subcommands that only look things up. */
+const LOOK_ONLY = /^(status|list|show|view|info|check|lookup|search|preview|top|mine|leaderboard)$/;
+
+/** Remembers the last thing the command replied, to describe what it did. */
+function autoLogWatch(interaction) {
+  const state = { logged: false, last: null };
+  for (const fn of ['reply', 'editReply', 'followUp', 'update']) {
+    const orig = interaction[fn];
+    if (typeof orig !== 'function') continue;
+    interaction[fn] = function wrapped(payload) {
+      if (payload && typeof payload === 'object') state.last = payload;
+      return orig.apply(this, arguments);
+    };
+  }
+  return { state };
+}
+
+async function autoLog(interaction, ctx, command, { state }) {
+  if (state.logged || !interaction.isChatInputCommand || !interaction.isChatInputCommand()) return;
+  const name = interaction.commandName;
+  if (NO_AUTO_LOG.has(name) || command.noAutoLog) return;
+  let sub = null;
+  let group = null;
+  try { group = interaction.options.getSubcommandGroup(false); } catch { group = null; }
+  try { sub = interaction.options.getSubcommand(false); } catch { sub = null; }
+  if (sub && LOOK_ONLY.test(sub)) return;
+  // Only when it worked: a green/orange reply that isn't an error, a "cancelled" or a "nothing to do".
+  const p = state.last || {};
+  const e0 = p.embeds && p.embeds[0] ? (p.embeds[0].data || p.embeds[0]) : null;
+  const title = e0 ? String(e0.title || '') : '';
+  const text = e0 ? String(e0.description || '') : String(p.content || '');
+  if (!e0 && !p.content) return;
+  const { COLORS } = require('./util');
+  if (e0 && e0.color === COLORS.danger) return;
+  if (/cancel|didn.?t work|couldn.?t|can.?t|not allowed|no one|nothing|isn.?t|aren.?t|failed|turned off|error/i.test(`${title} ${String(p.content || '')}`)) return;
+  if (p.flags && !title && /only you|cancel/i.test(text)) return;
+  // Who or what it was used on: the first user, member or name option
+  const opts = (interaction.options.data || []).flatMap((o) => (o.options ? o.options.flatMap((x) => (x.options ? x.options : [x])) : [o]));
+  const targetOpt = opts.find((o) => o.user || o.member) || opts.find((o) => typeof o.value === 'string' && /user|player|name|member|who|target|roblox/i.test(o.name));
+  const target = targetOpt ? (targetOpt.user ? `<@${targetOpt.user.id}> (${targetOpt.user.tag || targetOpt.user.username})` : String(targetOpt.value).slice(0, 100)) : '-';
+  const other = opts.filter((o) => o !== targetOpt && o.value !== undefined && !o.user).map((o) => `${o.name}: ${String(o.channel ? `#${o.channel.name}` : o.role ? `@${o.role.name}` : o.value).slice(0, 80)}`).join(', ');
+  const usage = `/${[name, group, sub].filter(Boolean).join(' ')}`;
+  const { sendLog } = require('./util');
+  const action = `${(title || usage).replace(/^[^\p{L}\p{N}]+/u, '').trim() || usage} (${usage})`;
+  await sendLog(ctx, interaction, { action: action.slice(0, 250), target, details: [text, other].filter(Boolean).join('\n').slice(0, 1000) || undefined, color: e0 && e0.color ? e0.color : COLORS.info });
+}
+
+/** util.postLog calls this: the command that's running posted its own log entry. */
+function markLogged() {
+  const st = logRun.getStore();
+  if (st) st.logged = true;
+}
+
+module.exports = { createInteractionHandler, isAllowed, addonOn, markLogged, NO_AUTO_LOG };
