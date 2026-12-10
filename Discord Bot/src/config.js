@@ -72,6 +72,12 @@ function loadConfig(settingsPath = SETTINGS_PATH) {
   const serverId = s.DISCORD_SERVER_ID || '';
   if (!serverId) problems.push('DISCORD_SERVER_ID is empty (START-HERE.md, Step 2).');
   else if (!DISCORD_ID.test(serverId)) problems.push('DISCORD_SERVER_ID should be a long number (right-click your server > Copy Server ID).');
+  // EXTRA_SERVER_IDS (v45): other Discord servers the bot also works in, e.g. a staff or HR server.
+  const extraServerIds = [];
+  for (const part of String(s.EXTRA_SERVER_IDS || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    if (!DISCORD_ID.test(part)) problems.push(`EXTRA_SERVER_IDS: "${part}" is not a server ID (right-click the server > Copy Server ID). Separate several with commas.`);
+    else if (part !== serverId && !extraServerIds.includes(part)) extraServerIds.push(part);
+  }
 
   const cookie = cleanCookie(s.ROBLOX_COOKIE);
   if (!cookie) problems.push('ROBLOX_COOKIE is empty (START-HERE.md, Step 3).');
@@ -183,6 +189,7 @@ function loadConfig(settingsPath = SETTINGS_PATH) {
   return Object.freeze({
     token,
     serverId,
+    extraServerIds,
     cookie,
     groupId,
     botAccountUserId,

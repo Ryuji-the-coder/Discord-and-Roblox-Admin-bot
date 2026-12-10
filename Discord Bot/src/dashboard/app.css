@@ -811,3 +811,12 @@ body[class*="look-bg-"] .content { background: transparent; }
 .sr-when { color: var(--muted); font-size: .75rem; margin-left: auto; }
 .search-flash { outline: 3px solid #f5b83d; outline-offset: 3px; border-radius: 6px; transition: outline-color 2s; }
 .accounts li.locked { border-left: 3px solid var(--danger, #e5484d); }
+
+/* v45 server switch button */
+.server-swap { display: inline-flex; align-items: center; gap: .35rem; max-width: 14rem; border-radius: 999px; padding: .3rem .75rem; font-weight: 600; white-space: nowrap; }
+.server-swap #serverSwapName { overflow: hidden; text-overflow: ellipsis; }
+.server-swap .ss-ico { font-size: 1.05rem; }
+body.in-extra-server .server-swap { background: #6d4aff; border-color: #6d4aff; color: #fff; }
+body.in-extra-server .topbar { box-shadow: inset 0 3px 0 #6d4aff; }
+.server-swap .ss-short { display: none; }
+@media (max-width: 700px) { .server-swap { max-width: 7rem; padding: .3rem .55rem; font-size: .85rem; } .server-swap #serverSwapName { display: none; } .server-swap .ss-short { display: inline; } }

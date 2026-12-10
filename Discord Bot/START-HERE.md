@@ -895,6 +895,41 @@ Admins can see that an account is locked, but only you can unlock it.
 
 **Admin log** > **Sign-ins** (at the bottom) has an **IP address** column again, for every sign-in, failed attempt and sign-out. **Signed in now** shows it too. On Tailscale, these are the `100.x.x.x` addresses of each device. Like the rest of the sign-in history, they're deleted after 90 days.
 
+## Step 30: Using the bot in two Discord servers (v45)
+
+The bot can work in your main server **and** a second server (for example an HR server), with its slash commands in both.
+
+### 1. Add your second server's ID
+
+1. In Discord, right-click the second server's icon > **Copy Server ID**. (Turn on Developer Mode first if you don't see it: User Settings > Advanced > Developer Mode.)
+2. On the dashboard, go to **System** > **Settings**.
+3. Find **EXTRA_SERVER_IDS** (just under DISCORD_SERVER_ID). Paste the ID. For more than one server, separate them with commas.
+4. Leave **Restart the bot after saving** ticked, type your password and press **Save settings**.
+
+(Or open settings.txt on the bot computer and add the line `EXTRA_SERVER_IDS=` followed by the ID, under `DISCORD_SERVER_ID=`, then restart the bot.)
+
+If the bot isn't in that server yet, the bot's window shows a link. Open it, pick nothing (it's already chosen) and press **Authorise**. The server switches on by itself as soon as the bot joins.
+
+### 2. Choose who can use the bot there (do this once)
+
+1. Press the **⇄ server button** at the top of the dashboard so it shows your second server. The top bar turns **purple** so you always know which server you're on.
+2. Go to **Add-ons**. At the top is **Roles and channels for (your second server)**.
+3. Tick the **Moderator**, **Ranking** and **Host** roles from that server, choose a **Log channel** and **Announcement channel** if you want, and press **Save roles and channels**.
+
+Until you do this, only people with **Administrator** in that server can use the bot's staff commands there.
+
+### 3. Switching between servers
+
+* **On the dashboard:** tap the **⇄** button at the top. It swaps to the next server, and the choice is remembered. On a phone it shows a short name (**Main** / **HR**). The side menu also has a **Discord server** list.
+* The server you pick is used by **Add-ons**, **Discord**, **Announcements**, **Activity** and **Applications**. Roblox pages (group, games, points, shifts) are the same for both servers.
+* **In Discord:** just use the commands in whichever server you're in. Each server uses its own roles, channels and add-ons. Type **/servers** to see which servers the bot works in, which one you're in, and which roles can use it there.
+
+Good to know:
+
+* Discord bans, kicks, timeouts and channel locks only happen in the server you use the command in.
+* The Roblox group, games, points, shifts and training are shared by both servers.
+* A server listed in EXTRA_SERVER_IDS is always on (its switch on Add-ons > Discord servers is greyed out). To turn it off, take it out of that line.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:

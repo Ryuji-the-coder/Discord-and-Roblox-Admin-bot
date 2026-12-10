@@ -1923,6 +1923,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           const guild = client && client.guilds ? client.guilds.cache.get(id) : null;
           if (body.op === 'enable') {
             if (!guild) throw new UserError("The bot isn't in that server. Add it with the link first.");
+            if (body.enabled !== true && (ctx.config.extraServerIds || []).includes(id)) throw new UserError(`${guild.name} is in EXTRA_SERVER_IDS in settings.txt, so it's always on. Take it out of that line (System > Settings) to switch it off.`);
             ctx.servers.setEnabled(id, body.enabled === true, guild.name);
             if (ctx.registerCommands) await ctx.registerCommands(id).catch(() => {});
             record(account.name, body.enabled === true ? 'Server switched on' : 'Server switched off', guild.name);
@@ -1936,7 +1937,8 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           }
           throw new UserError('Unknown change.');
         }
-        const list = client && client.guilds ? [...client.guilds.cache.values()].map((g) => ({ id: g.id, name: g.name, members: g.memberCount ?? null, main: g.id === String(ctx.config.serverId), enabled: g.id === String(ctx.config.serverId) || ctx.servers.isEnabled(g.id) })) : [];
+        const fromFile = ctx.config.extraServerIds || [];
+        const list = client && client.guilds ? [...client.guilds.cache.values()].map((g) => ({ id: g.id, name: g.name, members: g.memberCount ?? null, main: g.id === String(ctx.config.serverId), enabled: g.id === String(ctx.config.serverId) || ctx.servers.isEnabled(g.id), fromSettings: fromFile.includes(g.id) })) : [];
         list.sort((a, b) => Number(b.main) - Number(a.main) || a.name.localeCompare(b.name));
         let inviteUrl = null;
         try {

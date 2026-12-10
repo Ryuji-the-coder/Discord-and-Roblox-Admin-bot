@@ -226,6 +226,24 @@ async function main() {
     }
   }
 
+  /** Servers listed in EXTRA_SERVER_IDS are always switched on (v45). */
+  function switchOnExtraServers(c) {
+    for (const id of config.extraServerIds || []) {
+      const g = c.guilds.cache.get(id);
+      if (!g) {
+        const invite = c.generateInvite({ scopes: [OAuth2Scopes.Bot, OAuth2Scopes.ApplicationsCommands], permissions: BOT_PERMISSIONS, guild: id, disableGuildSelect: true });
+        console.log(`\nThe bot isn't in the server ${id} (EXTRA_SERVER_IDS) yet. To add it, open this link and press Authorise:\n  ${invite}\n`);
+        continue;
+      }
+      if (!ctx.servers.isEnabled(id)) {
+        ctx.servers.setEnabled(id, true, g.name);
+        console.log(`"${g.name}" is in EXTRA_SERVER_IDS, so it's switched on.`);
+      } else if (ctx.servers.get(id).name !== g.name) {
+        ctx.servers.setEnabled(id, true, g.name);
+      }
+    }
+  }
+
   const wire = (cl) => {
   cl.once(Events.ClientReady, async (c) => {
     console.log(`Discord: logged in as ${c.user.tag}`);
@@ -280,6 +298,7 @@ async function main() {
       return;
     }
     await registerCommands(guild).catch((err) => console.error(`Couldn't set up the slash commands: ${err.message}`));
+    switchOnExtraServers(c);
     for (const id of ourServerIds(ctx)) {
       const other = id !== config.serverId ? c.guilds.cache.get(id) : null;
       if (other) await registerCommands(other).catch((err) => console.error(`Couldn't set up the slash commands in "${other.name}": ${err.message}`));
@@ -287,6 +306,10 @@ async function main() {
   });
 
   cl.on(Events.GuildCreate, async (guild) => {
+    if ((config.extraServerIds || []).includes(guild.id) && !ctx.servers.isEnabled(guild.id)) {
+      ctx.servers.setEnabled(guild.id, true, guild.name);
+      console.log(`"${guild.name}" is in EXTRA_SERVER_IDS, so it's switched on.`);
+    }
     if (!isOurServer(ctx, guild.id)) {
       console.log(`Note: the bot was added to another server ("${guild.name}"). To use it there, switch it on in the dashboard (Add-ons > Discord servers).`);
       return;

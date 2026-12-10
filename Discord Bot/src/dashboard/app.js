@@ -286,6 +286,8 @@ let serverInfo = null;
 async function loadServerPicker() {
   if (!can('accounts')) {
     $('serverPick').hidden = true;
+    $('serverSwap').hidden = true;
+    document.body.classList.remove('in-extra-server');
     pickedServer = '';
     pickedServerName = '';
     return;
@@ -298,6 +300,35 @@ async function loadServerPicker() {
   $('serverSelect').value = pickedServer;
   const picked = on.find((x) => (x.main ? '' : x.id) === pickedServer);
   pickedServerName = on.length > 1 && picked ? picked.name : '';
+  drawServerSwap();
+}
+
+/** The server button at the top (v45): one tap swaps to the next switched-on server. */
+function drawServerSwap() {
+  const on = serverInfo ? serverInfo.servers.filter((x) => x.enabled) : [];
+  const btn = $('serverSwap');
+  btn.hidden = on.length < 2 || !can('accounts');
+  const cur = on.find((x) => (x.main ? '' : x.id) === pickedServer) || on[0];
+  document.body.classList.toggle('in-extra-server', Boolean(cur && !cur.main && !btn.hidden));
+  if (btn.hidden || !cur) return;
+  const next = on[(on.indexOf(cur) + 1) % on.length];
+  $('serverSwapName').textContent = cur.name;
+  // Short name for phones: "Main", or what's left after the main server's name ("Dungeons Cafe HR" -> "HR")
+  const mainName = (on.find((x) => x.main) || {}).name || '';
+  const rest = !cur.main && mainName && cur.name.toLowerCase().startsWith(mainName.toLowerCase()) ? cur.name.slice(mainName.length).replace(/^[\s\-:|·]+/, '') : '';
+  $('serverSwapShort').textContent = cur.main ? 'Main' : (rest || cur.name).slice(0, 12);
+  btn.title = `Showing ${cur.name}. Tap to switch to ${next.name}.`;
+  btn.setAttribute('aria-label', btn.title);
+}
+
+function swapServer() {
+  const on = serverInfo ? serverInfo.servers.filter((x) => x.enabled) : [];
+  if (on.length < 2) return;
+  const cur = on.find((x) => (x.main ? '' : x.id) === pickedServer) || on[0];
+  const next = on[(on.indexOf(cur) + 1) % on.length];
+  setPickedServer(next.main ? '' : next.id);
+  $('serverSelect').value = pickedServer;
+  toast(`Now showing ${next.name}. Add-ons, Discord, Announcements, Activity and Applications use this server.`);
 }
 
 function setPickedServer(id, reload = true) {
@@ -313,6 +344,7 @@ function setPickedServer(id, reload = true) {
   const on = serverInfo ? serverInfo.servers.filter((x) => x.enabled) : [];
   const picked = on.find((x) => (x.main ? '' : x.id) === pickedServer);
   pickedServerName = on.length > 1 && picked ? picked.name : '';
+  drawServerSwap();
   const current = (document.querySelector('.page:not([hidden])') || {}).dataset;
   if (current && current.page) showPage(current.page, { push: false });
 }
@@ -1808,7 +1840,7 @@ async function drawServersCard() {
   const rows = d.servers.map((x) => {
     const li = el('li');
     const text = el('span', '', 'list-text');
-    text.append(el('strong', x.name), document.createTextNode(`${x.members ? ` · ${x.members} members` : ''}${x.main ? ' · main server (settings.txt)' : ''}`));
+    text.append(el('strong', x.name), document.createTextNode(`${x.members ? ` · ${x.members} members` : ''}${x.main ? ' · main server (settings.txt)' : ''}${x.fromSettings ? ' · always on (EXTRA_SERVER_IDS in settings.txt)' : ''}`));
     li.append(text);
     if (!x.main) {
       const sw = el('label', '', 'switch');
@@ -1816,6 +1848,7 @@ async function drawServersCard() {
       box.type = 'checkbox';
       box.checked = x.enabled;
       box.setAttribute('aria-label', `Use the bot in ${x.name}`);
+      if (x.fromSettings) box.disabled = true;
       sw.append(box, el('span', x.enabled ? 'On' : 'Off'));
       box.addEventListener('change', async () => {
         box.disabled = true;
@@ -1828,7 +1861,7 @@ async function drawServersCard() {
           box.checked = !box.checked;
           toast(err.message, false);
         } finally {
-          box.disabled = false;
+          box.disabled = Boolean(x.fromSettings);
         }
       });
       li.append(sw);
@@ -1865,6 +1898,8 @@ function drawServerSettings(info) {
     );
   }
   $('serverSettingsForm').replaceChildren(...fields.map((f) => addonField(f, s[f.key], info)));
+  const noRoles = !main && !(s.modRoleIds || []).length && !(s.rankingRoleIds || []).length && !(s.hostRoleIds || []).length;
+  if (noRoles) $('serverSettingsForm').prepend(el('p', `⚠️ No roles ticked yet, so in ${info.server.name} only people with Administrator can use the bot's staff commands. Tick your staff roles below, then press Save.`, 'warn-text server-noroles'));
   $('sharedNote').textContent = info.shared.length ? `Shared with your main server, so set there: ${info.shared.join(', ')}.` : '';
 }
 
@@ -3032,6 +3067,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   $('serverSelect').addEventListener('change', () => setPickedServer($('serverSelect').value));
+  $('serverSwap').addEventListener('click', swapServer);
   $('serverSettingsReset').addEventListener('click', async () => {
     if (!confirm('Go back to the roles and channels in settings.txt for this server?')) return;
     try {
