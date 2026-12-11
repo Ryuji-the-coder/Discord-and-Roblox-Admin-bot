@@ -132,6 +132,23 @@ function install(rootCtx, discordClient) {
   root = rootCtx;
   client = discordClient;
   if (!root.botLog) root.botLog = new BotLogStore();
+  // v48: the in-game admin panel posts to a log channel with a webhook. With the "In-game panel
+  // actions in the Bot log" add-on on (needs Message Content Intent), those go in the Bot log and the "every log" copies too.
+  if (client && typeof client.on === 'function' && !client.__gamePanelWatch) {
+    client.__gamePanelWatch = true;
+    client.on('messageCreate', (message) => {
+      try {
+        if (!message || !message.webhookId || !Array.isArray(message.embeds) || !message.embeds.length) return;
+        if (!logChannels().has(String(message.channelId))) return;
+        const on = (root.addons && root.addons.enabled('gamepanellog')) || (root.servers && root.servers.enabledIds().some((id) => { try { return require('../servers').scopeCtx(root, id).addons.enabled('gamepanellog'); } catch { return false; } }));
+        if (!on) return;
+        const games = message.embeds.filter((e) => /^In-game panel:/i.test(String((e.data || e).title || '')));
+        if (games.length) afterPost(message.channelId, { embeds: games }).catch(() => {});
+      } catch {
+        // never stop the bot over a log copy
+      }
+    });
+  }
 }
 
 const store = () => (root ? (root.botLog = root.botLog || new BotLogStore()) : null);

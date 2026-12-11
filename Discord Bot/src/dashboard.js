@@ -58,6 +58,7 @@ const FILES = {
   '/custom.js': ['custom.js', 'text/javascript; charset=utf-8'],
   '/search.js': ['search.js', 'text/javascript; charset=utf-8'],
   '/botlog.js': ['botlog.js', 'text/javascript; charset=utf-8'],
+  '/welcome.js': ['welcome.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
   '/icon-192.png': ['icon-192.png', 'image/png'],
@@ -215,7 +216,7 @@ async function overview(ctx, account) {
     hosting: { channel: Boolean(ctx.config.announcementChannelId), game: Boolean(ctx.cloud && ctx.cloud.configured && ctx.config.universeId), shiftPing: Boolean(ctx.config.shiftPingRoleId), trainingPing: Boolean(ctx.config.trainingPingRoleId) },
     countdowns: COUNTDOWNS,
     defaultCountdown: DEFAULT_COUNTDOWN,
-    me: account ? { name: account.name, perms: account.perms, owner: Boolean(account.owner), viewOnly: Boolean(account.viewOnly), roblox: account.roblox ? account.roblox.name : '', robloxId: account.roblox ? Number(account.roblox.id) : null, robloxUnverified: account.robloxUnverified || '', discordRoblox: account.discordId && ctx.links && ctx.links.get(account.discordId) ? ctx.links.get(account.discordId).name : '', dmTitle: require('./dmTitle').savedTitle(account.name) } : null,
+    me: account ? { name: account.name, perms: account.perms, owner: Boolean(account.owner), viewOnly: Boolean(account.viewOnly), roblox: account.roblox ? account.roblox.name : '', robloxId: account.roblox ? Number(account.roblox.id) : null, robloxUnverified: account.robloxUnverified || '', discordRoblox: account.discordId && ctx.links && ctx.links.get(account.discordId) ? ctx.links.get(account.discordId).name : '', dmTitle: require('./dmTitle').savedTitle(account.name), menu: account.owner ? null : account.menu || null, welcome: !account.owner && account.welcome === true && !account.mustChange } : null,
     permissions: PERMISSIONS.map((p) => ({ key: p.key, label: p.label })),
     actionPermission: ACTION_PERMISSION,
     presets: PRESETS,
@@ -1041,6 +1042,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     ownerPassword: password,
   });
   if (ctx.links) users.trustDiscordLinks(ctx.links);
+  ctx.dashUsers = users; // v48: Discord commands can follow the staff-account tick-boxes
   require('./more/guard').installPanicGuard(ctx); // ranks and bans pause while the panic button is on
   // Panic button: log out everyone except the owner
   ctx.onPanic = (on) => {
@@ -1168,7 +1170,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     if (!secSet || secSet.require2fa === 'off') return false;
     if (secSet.require2fa === 'everyone') return true;
     if (secSet.require2fa === 'admins') return can(account, 'accounts');
-    return ['accounts', 'ranks', 'groupban', 'gameban', 'bulk', 'shutdown'].some((p) => can(account, p));
+    return ['accounts', 'ranks', 'groupban', 'gameban', 'bulk', 'shutdown', 'moderators', 'discordmod'].some((p) => can(account, p));
   };
 
   /**
@@ -1694,7 +1696,12 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         if (req.method === 'GET') {
           const seen = sessionsSummary();
           return send(res, 200, {
-            accounts: users.list().map((a) => ({ ...a, devices: (seen[a.name.toLowerCase()] || {}).devices || 0, lastSeen: (seen[a.name.toLowerCase()] || {}).lastSeen || null, twoStep: ctx.security.hasTwoStep(a.name) })),
+            accounts: users.list().map((a) => {
+              // v48: which Discord user is this? Set on the account, or through their linked Roblox account
+              const viaRoblox = !a.discordId && a.roblox && ctx.links ? ctx.links.findByRoblox(a.roblox.id) : null;
+              return { ...a, devices: (seen[a.name.toLowerCase()] || {}).devices || 0, lastSeen: (seen[a.name.toLowerCase()] || {}).lastSeen || null, twoStep: ctx.security.hasTwoStep(a.name), discordVia: a.discordId ? 'set' : viaRoblox ? 'roblox' : null, discordLinked: a.discordId || viaRoblox || null };
+            }),
+            rules: require('./features/accessRules').rules(ctx).get(),
             invites: invites.list().map((i) => {
               const l = ctx.links.get(i.discordId);
               return { ...i, verifiedAs: l ? l.name : null };
@@ -1788,6 +1795,26 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           if (found.name.toLowerCase() === account.name.toLowerCase()) throw new UserError('Use "Log out my other devices" in My account for yourself.');
           endSessionsOf(found.name);
           message = `${found.name} is logged out on every device.`;
+        } else if (op === 'discordid') {
+          const id = String(body.discordId || '').trim();
+          if (id && !/^\d{17,20}$/.test(id)) throw new UserError("That isn't a Discord user ID. In Discord: right-click the person > Copy User ID (turn on Developer Mode first).");
+          const changed = users.setDiscord(target, id || null);
+          record(account.name, 'Discord account set', `${changed.name}: ${id || 'removed'}`);
+          message = id ? `${changed.name}'s staff account is now linked to that Discord account.` : `${changed.name}'s Discord account was removed.`;
+        } else if (op === 'menu') {
+          const changed = users.setMenu(target, body.pages === null ? null : body.pages);
+          record(account.name, 'Short menu', `${changed.name}: ${changed.menu ? `${changed.menu.length} pages` : 'full menu'}`);
+          message = changed.menu ? `Saved. ${changed.name}'s menu shows ${changed.menu.length} pages (plus Overview, Search, My account and Help). They can still tap "Show all pages".` : `Saved. ${changed.name} sees the full menu again.`;
+        } else if (op === 'welcomeall') {
+          if (!account.owner) throw new UserError('Only the owner can do this.');
+          const n = users.welcomeEveryone();
+          record(account.name, 'Welcome setup', `shown again to ${n} accounts`);
+          message = `Done. ${n} staff account${n === 1 ? '' : 's'} will see the "Make it yours" setup the next time they open the dashboard.`;
+        } else if (op === 'rules') {
+          if (!account.owner) throw new UserError('Only the owner can change this.');
+          const r = require('./features/accessRules').rules(ctx).set({ discordFollowsTicks: body.discordFollowsTicks === true });
+          record(account.name, 'Discord commands', r.discordFollowsTicks ? "follow each linked staff member's tick-boxes" : 'use Discord roles again');
+          message = r.discordFollowsTicks ? "Saved. Staff linked to Discord now use their own tick-boxes for the bot's Discord commands. Staff who aren't linked still use their roles." : 'Saved. Discord commands use Discord roles again, for everyone.';
         } else if (op === 'access') {
           if (target.toLowerCase() === account.name.toLowerCase()) throw new UserError("You can't change your own access. Ask another admin.");
           const disableAt = body.disableAt === undefined ? undefined : body.disableAt === null || body.disableAt === '' ? null : Number(body.disableAt);

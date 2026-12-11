@@ -87,6 +87,7 @@
       for (let n = head.nextElementSibling; n && !n.classList.contains('nav-group'); n = n.nextElementSibling) if (!n.hidden && !n.classList.contains('user-hidden')) any = true;
       head.classList.toggle('user-hidden', !any);
     }
+    if (window.WELCOME) window.WELCOME.applyMenu(); // v48: the short menu an admin picked
     // home cards
     const page = document.querySelector('.page[data-page="overview"]');
     for (const card of page.querySelectorAll('[data-card]')) card.classList.toggle('user-hidden', (prefs.homeHidden || []).includes(card.dataset.card));
@@ -1421,7 +1422,7 @@
     watch();
   }
 
-  window.PERSONAL = { visit, playerExtra, ask, applyPrefs, openJump, loadBell, avatar, attachComments, startTour, get prefs() { return prefs; } };
+  window.PERSONAL = { visit, playerExtra, ask, applyPrefs, savePrefs, openJump, loadBell, avatar, attachComments, startTour, get prefs() { return prefs; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 })();
