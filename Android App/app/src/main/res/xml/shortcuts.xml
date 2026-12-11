@@ -48,4 +48,16 @@
             <extra android:name="page" android:value="toolbox" />
         </intent>
     </shortcut>
+    <shortcut
+        android:shortcutId="bot_log"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/bot_log">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.staffpanel"
+            android:targetClass="app.staffpanel.MainActivity">
+            <extra android:name="page" android:value="botlog" />
+        </intent>
+    </shortcut>
 </shortcuts>

@@ -17,7 +17,7 @@ The phone needs the **Tailscale** app switched on to reach the dashboard.
 ## Good to know
 
 * **Change the address:** press and hold the app icon > **Change address**.
-* **Shortcuts:** press and hold the app icon to jump straight to **Search**, **Team space** or **Toolbox**.
+* **Shortcuts:** press and hold the app icon to jump straight to **Search**, **Team space**, **Toolbox** or **Bot log** (some phones only show the first four).
 * **Log in on a computer with your phone:** on the computer's login page tap **Log in with my phone instead**, then on your phone open **My account > Log in another device** and type the numbers.
 * **Downloads** (like exports) save to the phone's **Downloads** folder.
 * **Pull down** at the top of a page to reload it.

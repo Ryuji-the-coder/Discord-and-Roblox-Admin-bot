@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
         else if (intent.getStringExtra("page") != null) openPage(intent.getStringExtra("page"));
     }
 
-    /** Long-press shortcuts (Team space, Toolbox): open the dashboard on that page. */
+    /** Long-press shortcuts (Search, Team space, Toolbox, Bot log): open the dashboard on that page. */
     private void openPage(String page) {
         if (!page.matches("[a-z]{1,20}")) { openDashboard(); return; }
         String url = savedUrl();
