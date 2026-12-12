@@ -1,0 +1,34 @@
+# Runs the bot on a NAS with Docker (for example Synology Container Manager).
+# Two containers:
+#   tailscale - puts the bot on your Tailscale network and gives the dashboard
+#               an https://....ts.net address (like on the Mac Mini).
+#   bot       - the bot itself. It shares the tailscale container's network,
+#               so the dashboard is only reachable through Tailscale.
+# Step-by-step instructions: docker/DOCKER-NAS.md
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: roblox-admin-tailscale
+    hostname: roblox-admin-bot
+    environment:
+      - TS_HOSTNAME=roblox-admin-bot
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=true
+    volumes:
+      # Kept next to the bot folder (not inside it), so updates and backups never touch it
+      - ../roblox-admin-tailscale:/var/lib/tailscale
+    restart: unless-stopped
+
+  bot:
+    build: ./docker
+    image: roblox-admin-bot:latest
+    container_name: roblox-admin-bot
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    environment:
+      - TZ=Europe/London
+    volumes:
+      - ./:/bot
+    restart: unless-stopped

@@ -2054,7 +2054,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           if (!bk.listBackups().some((b) => (b.name || b) === name)) return send(res, 400, { error: 'Pick a backup from the list.' });
           const made = bk.restoreBackup(name);
           record(account.name, 'Backup restored', `${name} (a copy of the data from before was saved as ${made})`);
-          const auto = process.env.XPC_SERVICE_NAME === 'com.robloxadminbot.bot';
+          const auto = process.env.XPC_SERVICE_NAME === 'com.robloxadminbot.bot' || process.env.BOT_IN_DOCKER === '1';
           send(res, 200, { ok: true, message: auto ? 'Restored. The bot is restarting now: refresh this page in about a minute.' : 'Restored. The bot is stopping now: start it again (double-click Start bot automatically.command), then refresh this page.' });
           setTimeout(() => process.exit(75), 600); // automatic start brings it back
           return undefined;

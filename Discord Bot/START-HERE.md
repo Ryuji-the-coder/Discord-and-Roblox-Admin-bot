@@ -1044,6 +1044,11 @@ The in-game admin panel posts to Discord with a webhook. To have those posts in 
 3. On the dashboard, go to **Add-ons** > **In-game panel actions in the Bot log**, switch it on and press **Save**.
 4. Restart the bot (**System** > **Restart the bot**).
 
+## Step 34: Run the bot on a NAS with Docker (optional, v48.2)
+
+The bot can run on a Synology NAS instead of the Mac Mini, with the same private Tailscale HTTPS address.
+Follow **docker/DOCKER-NAS.md** in the bot folder. Never run it on both at once.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:
