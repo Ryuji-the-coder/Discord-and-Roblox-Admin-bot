@@ -1,0 +1,30 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { SRC, tmpDir } = require('./helpers');
+const B = require(path.join(SRC, 'addons', 'backups.js'));
+
+test('checking a backup finds damaged and missing files', () => {
+  const root = tmpDir('bk');
+  const data = path.join(root, 'data');
+  const backups = path.join(root, 'backups');
+  fs.mkdirSync(data);
+  fs.writeFileSync(path.join(data, 'strikes.json'), '{"a":1}');
+  fs.writeFileSync(path.join(data, 'links.json'), '{}');
+  fs.writeFileSync(path.join(data, 'bot.pid'), '123');
+  const made = B.backupNow({ dataDir: data, backupDir: backups, now: Date.parse('2026-12-01T10:00:00Z') });
+  const name = path.basename(made);
+  let r = B.checkBackup(name, { dataDir: data, backupDir: backups });
+  assert.equal(r.ok, true);
+  assert.equal(r.files, 3);
+  assert.match(B.describeCheck(r), /looks good: 3 files/);
+  fs.writeFileSync(path.join(backups, name, 'links.json'), '{broken');
+  fs.writeFileSync(path.join(data, 'newthing.json'), '[]');
+  r = B.checkBackup(name, { dataDir: data, backupDir: backups });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.bad, ['links.json']);
+  assert.deepEqual(r.missing, ['newthing.json']);
+  assert.match(B.describeCheck(r), /1 damaged file: links.json.*doesn't have 1 file/);
+  assert.throws(() => B.checkBackup('../x', { dataDir: data, backupDir: backups }), /Bad backup name/);
+});

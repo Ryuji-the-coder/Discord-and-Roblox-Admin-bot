@@ -150,12 +150,13 @@ const ADDONS = {
     about: 'Copies the data folder (strikes, history, logins, linked accounts, slots...) into the backups folder once a day, and keeps the newest ones.',
     needs: '',
     commands: [],
-    defaults: { keep: 14, icloud: false, gdrive: false, copyTo: '' },
+    defaults: { keep: 14, icloud: false, gdrive: false, copyTo: '', monthlyCheck: false },
     fields: [
       { key: 'keep', type: 'number', min: 1, max: 90, label: 'Backups to keep' },
       { key: 'icloud', type: 'toggle', label: 'Also copy each backup to iCloud Drive', help: 'Into a "Roblox admin bot backups" folder in iCloud Drive, so the backups survive if this Mac breaks. iCloud Drive must be on (System Settings > your name > iCloud > iCloud Drive).' },
       { key: 'gdrive', type: 'toggle', label: 'Also copy each backup to Google Drive', help: 'Into a "Roblox admin bot backups" folder in your Google Drive. Needs Google Drive for desktop installed and signed in on this Mac (google.com/drive/download).' },
-      { key: 'copyTo', type: 'text', max: 300, label: 'Or copy them to this folder (optional)', help: 'The full path of another folder, e.g. a USB drive: /Volumes/MyDrive/Bot backups. Leave empty if you only want iCloud or Google Drive.' },
+      { key: 'copyTo', type: 'text', max: 300, label: 'Or copy them to this folder (optional)', help: 'The full path of another folder, e.g. a USB drive: /Volumes/MyDrive/Bot backups. Leave empty if you only want iCloud or Google Drive. On a NAS, use the NAS\'s own backup app (Hyper Backup on Synology) on the backups folder instead.' },
+      { key: 'monthlyCheck', type: 'toggle', label: 'Check the newest backup once a month', help: 'On the 1st of each month the bot checks the newest backup could be restored (every file can be read), and posts the result in the log channel and DMs the owner. Nothing is changed.' },
     ],
   },
   security: {
@@ -509,6 +510,15 @@ const ADDONS = {
       { key: 'accounts', type: 'toggle', label: 'Changes to staff accounts' },
       { key: 'failedLogins', type: 'number', min: 0, max: 100, label: 'Failed logins in an hour before telling you (0 = off)' },
     ],
+  },
+  gamewatch: {
+    shared: true,
+    title: 'Game health check',
+    about: 'Every 3 hours the bot checks each of your games: Roblox can find it, the API key can still read its data stores and bans, and (when people are playing) its servers are reporting in, so the game scripts are running. If something stops working (or works again), it posts in your log channel and DMs the owner. Nothing in the game is changed.',
+    needs: 'ROBLOX_API_KEY and ROBLOX_UNIVERSE_ID in settings.txt.',
+    commands: [],
+    defaults: {},
+    fields: [],
   },
   gamepanellog: {
     title: 'In-game panel actions in the Bot log',
@@ -968,11 +978,14 @@ const ADDONS = {
     shared: true, // one setting for every Discord server
     title: 'Health alerts',
     builtIn: true,
-    about: 'Checks every 15 minutes that the Roblox cookie and API key still work. If one stops (or starts working again), it posts in your log channel and DMs the people below.',
+    about: 'Checks every 15 minutes that the Roblox cookie and API key still work (and the key\'s group access, if you gave it some). If one stops (or starts working again), it posts in your log channel (and the Bot log and any "copy every log" channel), DMs the owner and the people below, and sends the owner a phone notification if they\'ve switched those on.',
     needs: '',
     commands: [],
-    defaults: { dmIds: '' },
-    fields: [{ key: 'dmIds', type: 'text', max: 200, label: 'Discord user IDs to DM (optional)', help: 'Right-click your name > Copy User ID. Separate several with commas.' }],
+    defaults: { dmIds: '', dmOwner: true },
+    fields: [
+      { key: 'dmOwner', type: 'toggle', label: 'DM the owner too', help: 'Uses the Discord account linked to the owner login.' },
+      { key: 'dmIds', type: 'text', max: 200, label: 'Discord user IDs to DM (optional)', help: 'Right-click your name > Copy User ID. Separate several with commas.' },
+    ],
   },
 };
 

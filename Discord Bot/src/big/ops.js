@@ -223,7 +223,7 @@ function saveSettings(changes, file = path.join(BOT_DIR, 'settings.txt'), now = 
   }
 
   const tmp = `${file}.check`;
-  fs.writeFileSync(tmp, next);
+  fs.writeFileSync(tmp, next, { mode: 0o600 }); // v49: only this account can read the secrets
   try {
     require('../config').loadConfig(tmp);
   } catch (err) {
@@ -233,6 +233,7 @@ function saveSettings(changes, file = path.join(BOT_DIR, 'settings.txt'), now = 
   fs.mkdirSync(path.join(path.dirname(file), 'backups'), { recursive: true });
   const keepCopy = path.join(path.dirname(file), 'backups', `settings-${new Date(now).toISOString().slice(0, 19).replace(/[:]/g, '-')}.txt`);
   fs.copyFileSync(file, keepCopy);
+  try { fs.chmodSync(keepCopy, 0o600); } catch { /* not supported here */ }
   fs.renameSync(tmp, file);
   const copies = fs.readdirSync(path.join(path.dirname(file), 'backups')).filter((n) => /^settings-.*\.txt$/.test(n)).sort();
   for (const old of copies.slice(0, Math.max(0, copies.length - 5))) fs.rmSync(path.join(path.dirname(file), 'backups', old), { force: true });

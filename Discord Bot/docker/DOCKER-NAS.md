@@ -156,6 +156,7 @@ The bot starts by itself when the NAS turns on, and comes back by itself if it s
 ## Backups on the NAS
 
 * The **Daily backups** add-on still works. Backups go in `docker/roblox-admin-bot/backups`.
+* Switch on **Check the newest backup once a month** in Daily backups, so you know they can be restored.
 * The **iCloud Drive** and **Google Drive** switches in Daily backups only work on a Mac. Switch them off on the NAS.
 * To copy backups off the NAS, use Synology's **Hyper Backup** or **Cloud Sync** (both in Package Center) on the
   `docker/roblox-admin-bot/backups` folder.

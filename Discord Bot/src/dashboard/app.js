@@ -487,10 +487,21 @@ function wireRules() {
       toast(r.message, true);
     } catch (err) { toast(err.message, false); }
   });
+  $('ruleShowDiscord').addEventListener('change', async () => {
+    const box = $('ruleShowDiscord');
+    try {
+      const r = await api('/api/accounts', { op: 'rules', discordFollowsTicks: $('ruleDiscordTicks').checked, showDiscordCommands: box.checked });
+      toast(r.message, true);
+      loadAccounts();
+    } catch (err) {
+      box.checked = !box.checked;
+      toast(err.message, false);
+    }
+  });
   $('ruleDiscordTicks').addEventListener('change', async () => {
     const box = $('ruleDiscordTicks');
     try {
-      const r = await api('/api/accounts', { op: 'rules', discordFollowsTicks: box.checked });
+      const r = await api('/api/accounts', { op: 'rules', discordFollowsTicks: box.checked, showDiscordCommands: box.checked && $('ruleShowDiscord').checked });
       toast(r.message, true);
       loadAccounts();
     } catch (err) {
@@ -743,7 +754,11 @@ async function loadAccounts() {
   const { accounts, invites, inviteBase, inviteBaseIsLocal, inviteBaseFromSettings, rules } = await api('/api/accounts');
   wireRules();
   $('rulesBox').hidden = !(me && me.owner && rules);
-  if (rules) $('ruleDiscordTicks').checked = rules.discordFollowsTicks === true;
+  if (rules) {
+    $('ruleDiscordTicks').checked = rules.discordFollowsTicks === true;
+    $('ruleShowDiscord').checked = rules.showDiscordCommands === true;
+    $('ruleShowDiscord').disabled = rules.discordFollowsTicks !== true;
+  }
   accountRules = rules || {};
   const note = $('inviteBaseNote');
   note.textContent = inviteBaseIsLocal
@@ -1077,7 +1092,14 @@ async function loadOwnerTools() {
   $('healthNote').textContent = o.hasBase ? 'It answers "ok" while Discord and Roblox are both working, and an error if not. Keep it private.' : 'Set DASHBOARD_URL in settings.txt (your .ts.net address) to get the full address, and keep Tailscale Funnel on.';
   fillList($('backupList'), o.backups.slice(0, 10), (name) => {
     const li = el('li', '');
-    li.append(el('span', name, 'list-text'), ownerButton('Restore', async () => {
+    li.append(el('span', name, 'list-text'), ownerButton('Check', async () => {
+      try {
+        const r = await api('/api/owner', { op: 'checkbackup', name });
+        toast(r.message, r.good);
+      } catch (err) {
+        toast(err.message, false);
+      }
+    }), ownerButton('Restore', async () => {
       if (!window.confirm(`Put everything back to the backup from ${name}? Anything changed since then is undone (a safety copy of today's data is kept). The bot restarts.`)) return;
       try {
         const r = await api('/api/owner', { op: 'restore', name });
@@ -1361,6 +1383,8 @@ async function loadStats() {
     [h.discord, h.discord ? `Discord: connected${typeof h.discordPing === 'number' ? ` (${h.discordPing} ms)` : ''}` : 'Discord: not connected'],
     [Boolean(overviewData && overviewData.bot), overviewData && overviewData.bot ? `Roblox: logged in as @${overviewData.bot.name}` : 'Roblox: not reachable'],
     [h.gameCommands, h.gameCommands ? 'Game features: on (API key set)' : 'Game features: off (no ROBLOX_API_KEY)'],
+    [h.groupRoute === 'key', h.groupRoute === 'key' ? 'Rank changes and join requests: API key (doesn\'t expire)' : h.groupRoute === 'nokeyaccess' ? 'Rank changes and join requests: cookie (give the API key group access, START-HERE Step 35)' : 'Rank changes and join requests: cookie'],
+    [h.settingsPrivate !== 'shared', h.settingsPrivate === 'shared' ? 'settings.txt: other accounts on this computer can read it (START-HERE Step 35)' : h.settingsPrivate === 'private' ? 'settings.txt: only the bot can read it' : 'settings.txt: check its permissions (START-HERE Step 35)'],
     [h.logChannel, h.logChannel ? 'Log channel: set' : 'Log channel: not set (LOG_CHANNEL_ID)'],
     [h.announcementChannel, h.announcementChannel ? 'Announcements channel: set' : 'Announcements channel: not set'],
     [true, `Running for ${duration(h.uptimeSeconds)}`],
@@ -1930,6 +1954,7 @@ const RUN_BUTTONS = {
   highlights: 'Post highlights now',
   backups: 'Back up now',
   health: 'Check now',
+  gamewatch: 'Check now',
   joinscreen: 'Check join requests now',
 };
 

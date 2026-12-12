@@ -1157,6 +1157,8 @@
           <div id="rulesBox" class="rules-box" hidden>
             <label class="switch-row"><input type="checkbox" id="ruleDiscordTicks"> <span><strong>Discord commands follow these tick-boxes</strong></span></label>
             <p class="muted small">When this is on, staff whose account is linked to their Discord account (in <strong>Edit access</strong>) can use the bot's Discord commands that match their ticked permissions, whatever their Discord roles. For example, ticking <em>Announcements</em> lets them use /announce. Staff who aren't linked keep using their Discord roles. Commands that don't match a tick-box (like /servers or /userinfo) always use roles.</p>
+            <label class="switch-row"><input type="checkbox" id="ruleShowDiscord"> <span><strong>Show Discord moderation commands to everyone, so the tick-boxes fully decide</strong></span></label>
+            <p class="muted small">Discord normally hides /ban, /kick, /timeout, /warn and /channel from people without the matching Discord permission, even if their tick-box is on. With this on, everyone in the server sees them in the command list and the bot does the checking: linked staff need the tick-box, everyone else needs the Discord permission. Needs the switch above.</p>
             <div class="buttons"><button type="button" id="welcomeAll">Show the welcome setup to everyone once</button></div>
             <p class="muted small">New accounts see the "Make it yours" welcome setup on their first login. This button shows it to everyone else once too.</p>
           </div>

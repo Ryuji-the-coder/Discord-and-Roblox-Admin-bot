@@ -29,11 +29,28 @@ function allowedFor(command, interaction, config, rootCtx) {
     ticks = null;
   }
   if (ticks) {
-    if (ticks.allowed) return { ok: true };
+    if (ticks.allowed) {
+      interaction.__ticksAllowed = true; // e.g. /channel purge doesn't also ask for the Discord permission
+      return { ok: true };
+    }
     const { PERMISSIONS } = require('./dashboardUsers');
     const p = PERMISSIONS.find((x) => x.key === ticks.perm);
     const label = p ? p.label.replace(/\s*\(.*$/, '') : ticks.perm;
     return { ok: false, why: ticks.why ? `Your staff account (${ticks.account}) is ${ticks.why}, so it can't use this command.` : `Your staff account (${ticks.account}) doesn't have the "${label}" permission. Ask the owner if you need it.` };
+  }
+  // v49: when Discord commands are shown to everyone, the bot checks the Discord permission itself
+  if (command.access === 'discord') {
+    try {
+      const AR = require('./features/accessRules');
+      const need = AR.discordPermsOf(command);
+      if (need !== null && AR.rules(rootCtx).get().showDiscordCommands) {
+        const perms = interaction.memberPermissions;
+        const ok = perms && typeof perms.has === 'function' && perms.has(need);
+        if (!ok) return { ok: false, why: "You don't have the Discord permission this command needs." };
+      }
+    } catch {
+      // fall through to the normal check
+    }
   }
   return isAllowed(command, interaction, config) ? { ok: true } : { ok: false, why: "You don't have a role that's allowed to use this command." };
 }

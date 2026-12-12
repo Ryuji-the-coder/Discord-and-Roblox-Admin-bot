@@ -160,8 +160,30 @@ function startAddons(ctx, client) {
         ctx.addonState.set('backupCopy', { ok: r.ok, where: r.where, error: r.error || '', at: Date.now() }); // Mac Mini health add-on
       }
     }
+    // v49: once a month, check the newest backup could really be restored
+    const month = new Date().toISOString().slice(0, 7);
+    if (bs.monthlyCheck && new Date().getDate() >= 1 && (ctx.addonState.get('backupCheck', {}) || {}).month !== month) {
+      const B = require('./backups');
+      const newest = B.listBackups().find((n) => /^\d{4}-\d{2}-\d{2}$/.test(n));
+      if (!newest) return;
+      let r;
+      try { r = B.checkBackup(newest); } catch (err) { r = { ok: false, name: newest, files: 0, bytes: 0, bad: [String(err.message)], missing: [] }; }
+      ctx.addonState.set('backupCheck', { month, ok: r.ok, name: newest, at: Date.now() });
+      const { EmbedBuilder } = require('discord.js');
+      const { COLORS } = require('../util');
+      const e = new EmbedBuilder().setColor(r.ok ? COLORS.ok : COLORS.danger).setTitle(r.ok ? '✅ Monthly backup check' : '⚠️ Monthly backup check: problem').setDescription(B.describeCheck(r)).setTimestamp(Date.now());
+      if (ctx.config.logChannelId && client) {
+        const ch = await client.channels.fetch(ctx.config.logChannelId).catch(() => null);
+        if (ch && typeof ch.send === 'function') await ch.send({ embeds: [e] }).catch(() => {});
+      }
+      const owner = typeof ctx.ownerDiscordId === 'function' ? ctx.ownerDiscordId() : null;
+      const user = owner && client && client.users ? await client.users.fetch(owner).catch(() => null) : null;
+      if (user) await user.send({ embeds: [e] }).catch(() => {});
+      console.log(`Backup check: ${B.describeCheck(r)}`);
+    }
   });
   every(15 * 60_000, 'health', () => checkHealth(ctx, client));
+  every(3 * 60 * 60_000, 'game check', () => require('./gamewatch').checkGames(ctx, client));
   every(5 * 60_000, 'join screening', () => require('./joinScreen').screenJoins(ctx, client));
   require('./banSync').installBanSync(ctx, client);
   require('../staffplus').startStaffPlus(ctx, client, every); // v25 staff features (each one checks its own add-on)

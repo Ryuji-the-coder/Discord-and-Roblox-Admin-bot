@@ -1049,6 +1049,64 @@ The in-game admin panel posts to Discord with a webhook. To have those posts in 
 The bot can run on a Synology NAS instead of the Mac Mini, with the same private Tailscale HTTPS address.
 Follow **docker/DOCKER-NAS.md** in the bot folder. Never run it on both at once.
 
+## Step 35: v49 changes (all optional, everything starts off)
+
+### Rank changes and join requests with the API key (no more surprise cookie problems)
+
+The bot can now change ranks and accept or decline join requests with your **ROBLOX_API_KEY** instead of the
+cookie. The key doesn't expire. Until you do this, everything keeps using the cookie exactly as before.
+
+1. Go to **create.roblox.com/dashboard/credentials** and click **API Keys**.
+2. Find the key that's in your settings.txt and click **...** > **Edit API Key** (or click its name).
+3. Under **Access Permissions**, open **Select API System**, pick **groups**, and click **Add API System**.
+4. Pick your group, and tick **Read** and **Write** (group:read and group:write).
+5. Click **Save Changes** at the bottom. You don't need a new key or a restart.
+6. On the dashboard, the **Overview** page shows **Rank changes and join requests: API key** within a few minutes.
+
+Good to know:
+* In Roblox's group audit log, rank changes made with the key show as made by **the key's owner** (you), not the bot account.
+* If the key can't do something, the bot uses the cookie instead, so nothing breaks. Kicking someone out of the group
+  and group bans still always use the cookie (Roblox has no key option for those yet).
+* **Health alerts** (Add-ons) now also DM the owner (new **DM the owner too** switch, on), send the owner a phone
+  notification, and copy the alert into the Bot log and the HR log channel.
+
+### /channel instead of /lock, /unlock, /slowmode and /purge
+
+They're now `/channel lock`, `/channel unlock`, `/channel slowmode` and `/channel purge`. They work exactly as before.
+This leaves room for new commands (Discord allows 100). Discord updates the list when the bot restarts.
+
+### Let the tick-boxes fully decide /ban, /kick, /timeout, /warn and /channel
+
+1. Go to **Staff accounts** and switch on **Discord commands follow these tick-boxes** (Step 33).
+2. Switch on **Show Discord moderation commands to everyone, so the tick-boxes fully decide**.
+
+Everyone in the server then sees those commands in the list. The bot checks who can use them: linked staff need the
+tick-box, and everyone else needs the Discord permission, as before. Switch it off to go back to Discord hiding them.
+
+### settings.txt is now private
+
+When the bot starts it makes settings.txt (and its saved copies) and the data folder readable by its own account only.
+The **Overview** page shows **settings.txt: only the bot can read it**. If it says other accounts can read it:
+* **Mac:** in Finder, right-click settings.txt > **Get Info** > **Sharing & Permissions**: set **everyone** to **No Access**.
+* **Synology:** Control Panel > **Shared Folder** > **docker** > **Edit** > **Permissions**: only your own account
+  (and administrators) should have **Read/Write**. Set everyone else to **No access** and click **Save**.
+
+### Backups: check one, and a monthly check
+
+* **System** > backups list: press **Check** next to any backup to check every file in it can be read (nothing is changed).
+* **Add-ons** > **Daily backups** > switch on **Check the newest backup once a month**. The result is posted in the log
+  channel and DMed to you.
+
+### Game health check
+
+**Add-ons** > **Game health check** > switch it on > **Save**. Every 3 hours the bot checks each game: Roblox can find it,
+the API key can still read its data stores and bans, and (when people are playing) its servers are reporting in. It posts
+in the log channel and DMs you only when something stops (or starts) working. Press **Check now** to try it.
+
+### Pictures in message previews
+
+The message preview on the dashboard now shows pictures from Discord and Imgur links (before, only Roblox pictures showed).
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:
@@ -1186,10 +1244,10 @@ These need Step 6.
 | `/warn member reason` | Save a warning. They get a DM saying who warned them and the warning. | Timeout Members |
 | `/warnings member` | Show saved warnings | Timeout Members |
 | `/clearwarnings member` | Delete saved warnings | Timeout Members |
-| `/purge amount [user]` | Bulk-delete up to 100 recent messages | Manage Messages |
-| `/slowmode seconds` | Set slowmode in the channel (0 = off) | Manage Channels |
-| `/lock [reason]` | Stop @everyone posting in the channel | Manage Channels |
-| `/unlock` | Undo `/lock` | Manage Channels |
+| `/channel purge amount [user]` | Bulk-delete up to 100 recent messages (was `/purge`) | Manage Messages |
+| `/channel slowmode seconds` | Set slowmode in the channel, 0 = off (was `/slowmode`) | Manage Channels |
+| `/channel lock [reason]` | Stop @everyone posting in the channel (was `/lock`) | Manage Channels |
+| `/channel unlock` | Undo `/channel lock` (was `/unlock`) | Manage Channels |
 | `/userinfo member` | Join date, warnings, timeout, linked Roblox account | Timeout Members |
 | `/verify username` | Anyone: link their Discord to their Roblox account (via a code in their profile) | Everyone |
 | `/unverify [member]` | Unlink yourself, or (mods) unlink someone else | Everyone / mod roles |

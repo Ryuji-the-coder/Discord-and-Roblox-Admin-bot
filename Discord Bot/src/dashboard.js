@@ -705,10 +705,16 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
       const r = await require('./addons/joinScreen').screenJoins(ctx, client);
       return `Checked the join requests: ${r.accepted.length} accepted, ${r.declined.length} declined, ${r.flagged.length} left for staff.`;
     }
+    if (what === 'gamewatch') {
+      const G = require('./addons/gamewatch');
+      const r = await G.runGameChecks(ctx);
+      if (r.off || r.problems.length) throw new UserError(G.summary(r)); // shows in red
+      return G.summary(r);
+    }
     if (what === 'health') {
       const r = await require('./addons/health').runChecks(ctx);
       const word = (v) => (v === null ? 'not set up' : v ? 'working' : 'NOT working');
-      const text = `Roblox login: ${word(r.cookie)}. API key: ${word(r.apikey)}.${r.errors.cookie ? ` ${plain(r.errors.cookie)}` : ''}${r.errors.apikey ? ` ${plain(r.errors.apikey)}` : ''}`;
+      const text = `Roblox login: ${word(r.cookie)}. API key: ${word(r.apikey)}. API key group access (rank changes and join requests): ${r.groupkey === null ? 'no key' : r.groupkey ? 'working' : 'not given (the cookie is used)'}.${r.errors.cookie ? ` ${plain(r.errors.cookie)}` : ''}${r.errors.apikey ? ` ${plain(r.errors.apikey)}` : ''}`;
       if (r.cookie === false || r.apikey === false) throw new UserError(text); // shows in red
       return text;
     }
@@ -1266,7 +1272,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https://*.rbxcdn.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https://*.rbxcdn.com https://cdn.discordapp.com https://media.discordapp.net https://i.imgur.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
       ...headers,
     });
     res.end(isJson ? JSON.stringify(body) : body);
@@ -1812,9 +1818,16 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           message = `Done. ${n} staff account${n === 1 ? '' : 's'} will see the "Make it yours" setup the next time they open the dashboard.`;
         } else if (op === 'rules') {
           if (!account.owner) throw new UserError('Only the owner can change this.');
-          const r = require('./features/accessRules').rules(ctx).set({ discordFollowsTicks: body.discordFollowsTicks === true });
-          record(account.name, 'Discord commands', r.discordFollowsTicks ? "follow each linked staff member's tick-boxes" : 'use Discord roles again');
+          const AR = require('./features/accessRules');
+          const before = AR.rules(ctx).get();
+          const r = AR.rules(ctx).set({ discordFollowsTicks: body.discordFollowsTicks === true, showDiscordCommands: body.discordFollowsTicks === true && body.showDiscordCommands === true });
+          record(account.name, 'Discord commands', `${r.discordFollowsTicks ? "follow each linked staff member's tick-boxes" : 'use Discord roles again'}${r.showDiscordCommands ? ' (moderation commands shown to everyone)' : ''}`);
           message = r.discordFollowsTicks ? "Saved. Staff linked to Discord now use their own tick-boxes for the bot's Discord commands. Staff who aren't linked still use their roles." : 'Saved. Discord commands use Discord roles again, for everyone.';
+          if (r.showDiscordCommands !== before.showDiscordCommands) {
+            // Discord decides who sees the commands, so send the list again
+            if (ctx.registerCommands) await ctx.registerCommands().catch(() => {});
+            message += r.showDiscordCommands ? ' /ban, /kick, /channel and the other Discord commands are now shown to everyone, and the bot checks who can use them.' : ' Discord hides the moderation commands from people without the Discord permission again.';
+          }
         } else if (op === 'access') {
           if (target.toLowerCase() === account.name.toLowerCase()) throw new UserError("You can't change your own access. Ask another admin.");
           const disableAt = body.disableAt === undefined ? undefined : body.disableAt === null || body.disableAt === '' ? null : Number(body.disableAt);
@@ -2048,6 +2061,12 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           more.ms(ctx).heartbeat.token = '';
           more.ms(ctx).token();
           return send(res, 200, { ok: true, message: 'New uptime address made. Update it in your uptime checker.' });
+        }
+        if (op === 'checkbackup') {
+          const name = str(body.name, 60);
+          if (!bk.listBackups().some((b) => (b.name || b) === name)) return send(res, 400, { error: 'Pick a backup from the list.' });
+          const r = bk.checkBackup(name);
+          return send(res, 200, { ok: true, good: r.ok, message: bk.describeCheck(r) });
         }
         if (op === 'restore') {
           const name = str(body.name, 40);

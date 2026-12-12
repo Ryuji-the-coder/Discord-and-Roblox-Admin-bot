@@ -137,8 +137,11 @@ async function main() {
   }
   for (const warning of config.warnings) console.warn(`Note: ${warning}`);
   claimSingleInstance();
+  // v49: settings.txt and the data folder: readable by this account only
+  const secrets = require('./features/secrets').protect();
+  if (secrets.settings === 'shared') console.warn("Note: settings.txt can be read by other accounts on this computer, and the bot couldn't change that. See START-HERE.md, Step 35.");
 
-  const roblox = new RobloxClient({ cookie: config.cookie, groupId: config.groupId });
+  const roblox = new RobloxClient({ cookie: config.cookie, groupId: config.groupId, apiKey: config.apiKey });
   await checkRobloxLogin(roblox, config);
 
   // Game commands: check the API key early so problems show up here, not in the middle of a ban.
@@ -192,7 +195,7 @@ async function main() {
   const visibleCommands = (guildId) => commands.filter((c) => !c.addon || require('./handler').addonOn(require('./servers').scopeCtx(ctx, guildId), c.addon));
   async function registerCommands(guild) {
     const list = visibleCommands(guild.id);
-    await guild.commands.set(list.map((c) => c.data.toJSON()));
+    await guild.commands.set(list.map((c) => require('./features/accessRules').commandJson(ctx, c)));
     const main = guild.id === config.serverId;
     console.log(`Discord: ${list.size} slash commands are ready in "${guild.name}".${main ? ' The bot is running. Leave this window open.' : ''}`);
     return list.size;

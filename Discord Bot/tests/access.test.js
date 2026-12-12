@@ -58,3 +58,27 @@ test('a Discord account can only be linked to one staff account', () => {
   assert.throws(() => users.setDiscord('amy', VEE), /already linked/);
   assert.throws(() => users.setDiscord('Owner', '500000000000000008'), /owner/i);
 });
+
+test('show Discord commands to everyone: the bot checks the Discord permission itself', async () => {
+  const { PermissionFlagsBits } = require('discord.js');
+  const ban = { access: 'discord', data: new SlashCommandBuilder().setName('ban').setDescription('x').setDefaultMemberPermissions(PermissionFlagsBits.BanMembers), execute: async (i) => { ran.push('ban'); await i.reply({ content: 'done' }); } };
+  const h2 = createInteractionHandler({ config: ctx.config, commands: new Collection([['ban', ban]]), ctx });
+  const go = async (userId, perms) => {
+    ran.length = 0; const out = [];
+    await h2({ commandName: 'ban', guildId: MAIN, client: {}, user: { id: userId, tag: 'x' }, member: { roles: { cache: { hasAny: () => false } } }, memberPermissions: new PermissionsBitField(perms),
+      isChatInputCommand: () => true, isAutocomplete: () => false, isButton: () => false, isModalSubmit: () => false, isMessageContextMenuCommand: () => false, inCachedGuild: () => true,
+      options: { getSubcommand: () => null, getSubcommandGroup: () => null, data: [] }, reply: async (p) => out.push(p), deferReply: async () => {}, editReply: async (p) => out.push(p) });
+    return { ran: ran.length > 0, msg: out[0] && out[0].content };
+  };
+  ctx.accessRules.set({ discordFollowsTicks: true, showDiscordCommands: true });
+  assert.equal((await go(BOB, 0n)).ran, false, 'unlinked member without Ban Members is refused');
+  assert.equal((await go(BOB, PermissionFlagsBits.BanMembers)).ran, true, 'unlinked member with Ban Members can');
+  assert.equal((await go(AMY, 0n)).ran, true, 'linked staff with the tick-box can, without the Discord permission');
+  assert.equal((await go(JAKE, PermissionFlagsBits.BanMembers)).ran, false, 'linked staff without the tick-box can\'t, even with the Discord permission');
+  const AR = require(path.join(SRC, 'features', 'accessRules.js'));
+  assert.equal(AR.commandJson(ctx, ban).default_member_permissions, null, 'sent to Discord without the permission, so everyone sees it');
+  ctx.accessRules.set({ discordFollowsTicks: true, showDiscordCommands: false });
+  assert.equal(AR.commandJson(ctx, ban).default_member_permissions, String(PermissionFlagsBits.BanMembers));
+  ctx.accessRules.set({ discordFollowsTicks: false, showDiscordCommands: true });
+  assert.equal(ctx.accessRules.get().showDiscordCommands, false, 'needs the first switch');
+});

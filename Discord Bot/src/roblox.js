@@ -64,8 +64,13 @@ function explain(status, code, apiMessage, challenged) {
 }
 
 class RobloxClient {
-  constructor({ cookie, groupId, hosts = DEFAULT_HOSTS, fetchImpl = globalThis.fetch }) {
+  constructor({ cookie, groupId, apiKey = '', hosts = DEFAULT_HOSTS, fetchImpl = globalThis.fetch }) {
     this.cookie = cookie;
+    // v49: rank changes and join requests use the Open Cloud API key when it has group access
+    // (it doesn't expire like the cookie). The cookie is used when the key can't do it.
+    this.apiKey = String(apiKey || '').trim();
+    this.groupKey = { ok: null, checkedAt: 0, error: '' }; // null = not tried yet
+    this.lastGroupRoute = { action: '', route: '', at: 0 };
     this.groupId = String(groupId);
     this.hosts = hosts;
     this.fetch = fetchImpl;
@@ -270,10 +275,74 @@ class RobloxClient {
 
   // ---- Group: actions ------------------------------------------------
 
+  /** Open Cloud request with the API key (throws RobloxError with .status on failure). */
+  async cloudRequest(method, path, body) {
+    const headers = { 'x-api-key': this.apiKey, Accept: 'application/json', 'User-Agent': USER_AGENT };
+    const init = { method, headers, signal: AbortSignal.timeout(TIMEOUT_MS) };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    let res;
+    try {
+      res = await this.fetch(`${this.hosts.apis}${path}`, init);
+    } catch (err) {
+      throw new RobloxError(`Couldn't reach Roblox (${err.name === 'TimeoutError' ? 'timed out' : err.message}).`);
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (!res.ok) {
+      const apiMessage = data && (data.message || (data.errors && data.errors[0] && data.errors[0].message)) ? String(data.message || data.errors[0].message) : null;
+      throw new RobloxError(explain(res.status, null, apiMessage, false), { status: res.status, apiMessage });
+    }
+    return data;
+  }
+
+  /** Should group actions try the API key first? (Skips it for an hour after it was refused.) */
+  useGroupKey() {
+    if (!this.apiKey) return false;
+    if (this.groupKey.ok === false && Date.now() - this.groupKey.checkedAt < 60 * 60_000) return false;
+    return true;
+  }
+
+  /** Runs a group action with the API key first, then the cookie if the key can't do it. */
+  async groupAction(action, viaKey, viaCookie) {
+    if (this.useGroupKey()) {
+      try {
+        const out = await viaKey();
+        this.groupKey = { ok: true, checkedAt: Date.now(), error: '' };
+        this.lastGroupRoute = { action, route: 'API key', at: Date.now() };
+        return out;
+      } catch (err) {
+        const status = Number(err && err.status) || 0;
+        // 400/401/403/404: the key isn't allowed to do this (or Roblox doesn't support it): use the cookie
+        if (!status || status < 500) this.groupKey = { ok: false, checkedAt: Date.now(), error: String(err.message || err) };
+      }
+    }
+    const out = await viaCookie();
+    this.lastGroupRoute = { action, route: 'cookie', at: Date.now() };
+    return out;
+  }
+
   setRole(userId, roleId) {
-    return this.request('PATCH', `${this.hosts.groups}/v1/groups/${this.groupId}/users/${userId}`, {
+    const viaCookie = () => this.request('PATCH', `${this.hosts.groups}/v1/groups/${this.groupId}/users/${userId}`, {
       body: { roleId: Number(roleId) },
     });
+    const viaKey = async () => {
+      const g = this.groupId;
+      const want = `groups/${g}/roles/${Number(roleId)}`;
+      await this.cloudRequest('POST', `/cloud/v2/groups/${g}/memberships/${userId}:assignRole`, { role: want });
+      // Groups can now give someone several roles: take away their other ones so it's a rank change
+      const list = await this.cloudRequest('GET', `/cloud/v2/groups/${g}/memberships?maxPageSize=10&filter=${encodeURIComponent(`user == 'users/${userId}'`)}`).catch(() => null);
+      const m = list && Array.isArray(list.groupMemberships) ? list.groupMemberships[0] : null;
+      const roles = m ? (Array.isArray(m.roles) && m.roles.length ? m.roles : [m.role].filter(Boolean)) : [];
+      for (const r of roles) {
+        if (String(r) !== want) await this.cloudRequest('POST', `/cloud/v2/groups/${g}/memberships/${userId}:unassignRole`, { role: String(r) });
+      }
+      return {};
+    };
+    return this.groupAction('rank change', viaKey, viaCookie);
   }
 
   /** Kick ("exile") a member from the group. */
@@ -356,12 +425,38 @@ class RobloxClient {
     };
   }
 
+  /** The Open Cloud id of someone's join request (throws 404 if they haven't asked to join). */
+  async joinRequestId(userId) {
+    const g = this.groupId;
+    const data = await this.cloudRequest('GET', `/cloud/v2/groups/${g}/join-requests?maxPageSize=10&filter=${encodeURIComponent(`user == 'users/${userId}'`)}`);
+    const row = data && Array.isArray(data.groupJoinRequests) ? data.groupJoinRequests[0] : null;
+    if (!row || !row.path) throw new RobloxError("That person hasn't asked to join the group.", { status: 404 });
+    return String(row.path).split('/').pop();
+  }
+
   acceptJoinRequest(userId) {
-    return this.request('POST', `${this.hosts.groups}/v1/groups/${this.groupId}/join-requests/users/${userId}`);
+    return this.groupAction('join request accepted',
+      async () => { const id = await this.joinRequestId(userId); return this.cloudRequest('POST', `/cloud/v2/groups/${this.groupId}/join-requests/${id}:accept`, {}); },
+      () => this.request('POST', `${this.hosts.groups}/v1/groups/${this.groupId}/join-requests/users/${userId}`));
   }
 
   declineJoinRequest(userId) {
-    return this.request('DELETE', `${this.hosts.groups}/v1/groups/${this.groupId}/join-requests/users/${userId}`);
+    return this.groupAction('join request declined',
+      async () => { const id = await this.joinRequestId(userId); return this.cloudRequest('POST', `/cloud/v2/groups/${this.groupId}/join-requests/${id}:decline`, {}); },
+      () => this.request('DELETE', `${this.hosts.groups}/v1/groups/${this.groupId}/join-requests/users/${userId}`));
+  }
+
+  /** Can the API key read this group's join requests? true / false / null (no key). Used by Health alerts. */
+  async checkGroupKey() {
+    if (!this.apiKey) return null;
+    try {
+      await this.cloudRequest('GET', `/cloud/v2/groups/${this.groupId}/join-requests?maxPageSize=1`);
+      this.groupKey = { ok: true, checkedAt: Date.now(), error: '' };
+      return true;
+    } catch (err) {
+      this.groupKey = { ok: false, checkedAt: Date.now(), error: String(err.message || err) };
+      return false;
+    }
   }
 
   // ---- Group: audit log -----------------------------------------------
