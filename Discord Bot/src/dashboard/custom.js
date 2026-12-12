@@ -431,5 +431,12 @@
     if (who) startFor();
     else { setArranging(false); look = deepCopy(DEFAULT); saved = deepCopy(DEFAULT); apply(); }
   }, 700);
-  window.CUSTOM = { visit, apply: () => apply(), reload: () => { started = false; return startFor(); } };
+  /** v48 welcome setup: try changes live, then keep or undo them. */
+  const preview = (patch) => { look = { ...look, ...deepCopy(patch) }; apply(); };
+  const commit = () => save({ quiet: true });
+  const revert = () => { look = deepCopy(saved); apply(); };
+  const presetNames = () => Object.keys(PRESETS);
+  const usePreset = (name) => { if (PRESETS[name]) preview({ ...DEFAULT, navLabels: look.navLabels, navIcons: look.navIcons, cards: look.cards, startPage: look.startPage, sideRight: look.sideRight, ...PRESETS[name] }); };
+  const ready = async () => { if (!started) await startFor(); };
+  window.CUSTOM = { visit, apply: () => apply(), reload: () => { started = false; return startFor(); }, preview, commit, revert, presetNames, usePreset, ready, get look() { return deepCopy(look); } };
 })();

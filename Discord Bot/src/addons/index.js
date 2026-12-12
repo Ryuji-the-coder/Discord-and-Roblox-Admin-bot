@@ -40,7 +40,7 @@ function wantedIntents(addons, ctx = null) {
   const stores = ctx ? ourServerIds(ctx).map((id) => scopeCtx(ctx, id).addons) : [addons];
   return {
     members: stores.some((a) => a.enabled('welcome') || a.enabled('gate') || (a.enabled('altcheck') && a.settings('altcheck').discordDays > 0) || a.enabled('invites') || a.enabled('raidguard') || a.enabled('boosters') || (a.enabled('discordlogs') && (a.settings('discordlogs').joins || a.settings('discordlogs').members))),
-    content: stores.some((a) => a.enabled('tickets') || a.enabled('modmail') || a.enabled('scamguard') || a.enabled('faq') || a.enabled('spamguard') || (a.enabled('discordlogs') && a.settings('discordlogs').messages)),
+    content: stores.some((a) => a.enabled('tickets') || a.enabled('modmail') || a.enabled('scamguard') || a.enabled('faq') || a.enabled('spamguard') || a.enabled('gamepanellog') || (a.enabled('discordlogs') && a.settings('discordlogs').messages)),
     invites: stores.some((a) => a.enabled('invites')),
     messages: stores.some((a) => a.enabled('sticky') || a.enabled('levels') || a.enabled('starboard') || a.enabled('inactivecheck')), // no Developer Portal switch needed
     dms: stores.some((a) => a.enabled('modmail')), // modmail: DMs to the bot (no Developer Portal switch needed)
