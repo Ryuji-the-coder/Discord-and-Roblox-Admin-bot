@@ -46,6 +46,9 @@ async function handleComponent(interaction, rootCtx) {
 
     // ----- mentors and onboarding (DM buttons)
     if (addon === 'mentors' && (action === 'rules' || action === 'met')) {
+      // Only the new staff member the message was for can tick their own steps
+      const owner = C.discordOf(rootCtx, id);
+      if (owner && String(owner) !== String(interaction.user.id)) throw new UserError('This button is only for the person it was sent to.');
       const store = C.sp(ctx);
       const m = store.mentors[id] || (store.mentors[id] = { checks: {} });
       m.checks = m.checks || {};

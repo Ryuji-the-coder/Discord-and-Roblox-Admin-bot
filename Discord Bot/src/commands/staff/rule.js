@@ -22,7 +22,7 @@ module.exports = {
   async execute(interaction, ctx) {
     const found = community.findRules(ctx, interaction.options.getString('find'));
     const all = C.sp(ctx).rules.length;
-    const text = !all ? 'No rules have been added yet. Managers can add them on the Staff hub.' : found.length ? found.map((r) => `**${r.n}.** ${C.esc(r.text)}`).join('\n').slice(0, 4000) : 'No rule matches that.';
+    const text = !all ? 'No rules have been added yet. Ask a manager.' : found.length ? found.map((r) => `**${r.n}.** ${C.esc(r.text)}`).join('\n').slice(0, 4000) : 'No rule matches that.';
     return interaction.reply({ embeds: [embed(COLORS.info, found.length === 1 ? `Rule ${found[0].n}` : '📖 Cafe rules', text)], flags: interaction.options.getBoolean('show') ? undefined : MessageFlags.Ephemeral });
   },
 };

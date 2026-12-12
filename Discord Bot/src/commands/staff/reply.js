@@ -18,7 +18,7 @@ module.exports = {
   async autocomplete(interaction, ctx) {
     const q = String(interaction.options.getFocused() || '').toLowerCase();
     const list = C.sp(ctx).replies.filter((r) => r.name.toLowerCase().includes(q));
-    if (!C.sp(ctx).replies.length) return interaction.respond([{ name: 'ℹ️ No saved replies yet. Add them on the Staff hub.', value: 'none' }]);
+    if (!C.sp(ctx).replies.length) return interaction.respond([{ name: 'ℹ️ No saved replies yet. Ask a manager to add some.', value: 'none' }]);
     return interaction.respond(list.slice(0, 25).map((r) => ({ name: r.name, value: r.id })));
   },
 

@@ -54,6 +54,11 @@ const FILES = {
   '/features.js': ['features.js', 'text/javascript; charset=utf-8'],
   '/personal.js': ['personal.js', 'text/javascript; charset=utf-8'],
   '/big.js': ['big.js', 'text/javascript; charset=utf-8'],
+  '/team.js': ['team.js', 'text/javascript; charset=utf-8'],
+  '/custom.js': ['custom.js', 'text/javascript; charset=utf-8'],
+  '/search.js': ['search.js', 'text/javascript; charset=utf-8'],
+  '/botlog.js': ['botlog.js', 'text/javascript; charset=utf-8'],
+  '/welcome.js': ['welcome.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
   '/icon-192.png': ['icon-192.png', 'image/png'],
@@ -211,7 +216,7 @@ async function overview(ctx, account) {
     hosting: { channel: Boolean(ctx.config.announcementChannelId), game: Boolean(ctx.cloud && ctx.cloud.configured && ctx.config.universeId), shiftPing: Boolean(ctx.config.shiftPingRoleId), trainingPing: Boolean(ctx.config.trainingPingRoleId) },
     countdowns: COUNTDOWNS,
     defaultCountdown: DEFAULT_COUNTDOWN,
-    me: account ? { name: account.name, perms: account.perms, owner: Boolean(account.owner), viewOnly: Boolean(account.viewOnly), roblox: account.roblox ? account.roblox.name : '', robloxId: account.roblox ? Number(account.roblox.id) : null, robloxUnverified: account.robloxUnverified || '', discordRoblox: account.discordId && ctx.links && ctx.links.get(account.discordId) ? ctx.links.get(account.discordId).name : '', dmTitle: require('./dmTitle').savedTitle(account.name) } : null,
+    me: account ? { name: account.name, perms: account.perms, owner: Boolean(account.owner), viewOnly: Boolean(account.viewOnly), roblox: account.roblox ? account.roblox.name : '', robloxId: account.roblox ? Number(account.roblox.id) : null, robloxUnverified: account.robloxUnverified || '', discordRoblox: account.discordId && ctx.links && ctx.links.get(account.discordId) ? ctx.links.get(account.discordId).name : '', dmTitle: require('./dmTitle').savedTitle(account.name), menu: account.owner ? null : account.menu || null, welcome: !account.owner && account.welcome === true && !account.mustChange } : null,
     permissions: PERMISSIONS.map((p) => ({ key: p.key, label: p.label })),
     actionPermission: ACTION_PERMISSION,
     presets: PRESETS,
@@ -700,10 +705,16 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
       const r = await require('./addons/joinScreen').screenJoins(ctx, client);
       return `Checked the join requests: ${r.accepted.length} accepted, ${r.declined.length} declined, ${r.flagged.length} left for staff.`;
     }
+    if (what === 'gamewatch') {
+      const G = require('./addons/gamewatch');
+      const r = await G.runGameChecks(ctx);
+      if (r.off || r.problems.length) throw new UserError(G.summary(r)); // shows in red
+      return G.summary(r);
+    }
     if (what === 'health') {
       const r = await require('./addons/health').runChecks(ctx);
       const word = (v) => (v === null ? 'not set up' : v ? 'working' : 'NOT working');
-      const text = `Roblox login: ${word(r.cookie)}. API key: ${word(r.apikey)}.${r.errors.cookie ? ` ${plain(r.errors.cookie)}` : ''}${r.errors.apikey ? ` ${plain(r.errors.apikey)}` : ''}`;
+      const text = `Roblox login: ${word(r.cookie)}. API key: ${word(r.apikey)}. API key group access (rank changes and join requests): ${r.groupkey === null ? 'no key' : r.groupkey ? 'working' : 'not given (the cookie is used)'}.${r.errors.cookie ? ` ${plain(r.errors.cookie)}` : ''}${r.errors.apikey ? ` ${plain(r.errors.apikey)}` : ''}`;
       if (r.cookie === false || r.apikey === false) throw new UserError(text); // shows in red
       return text;
     }
@@ -974,7 +985,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
   ensureStores(ctx);
   const { DashExtras } = require('./dash/store');
   const extras = new DashExtras(extrasPath); // v36: each account's own look, to-dos, saved replies, team notice
-  const signins = new (require('./dash/signins').SignInLog)(signinsPath); // v37: sign-in log (no IP addresses)
+  const signins = new (require('./dash/signins').SignInLog)(signinsPath); // sign-in log (v44: with IP addresses, owner only)
   const startedAt = Date.now();
   let lastLiveRefresh = 0; // "Refresh now" on the live player list: at most every 10 seconds
   // How many people are waiting for a Quiz Centre promotion (checked at most every 2 minutes).
@@ -1037,6 +1048,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     ownerPassword: password,
   });
   if (ctx.links) users.trustDiscordLinks(ctx.links);
+  ctx.dashUsers = users; // v48: Discord commands can follow the staff-account tick-boxes
   require('./more/guard').installPanicGuard(ctx); // ranks and bans pause while the panic button is on
   // Panic button: log out everyone except the owner
   ctx.onPanic = (on) => {
@@ -1117,7 +1129,6 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     const saved = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
     for (const [h, sess] of Object.entries((saved && saved.sessions) || {})) {
       if (sess && typeof sess === 'object' && sess.expiry > Date.now()) {
-        delete sess.ip; // v37: IP addresses are no longer kept
         sessions.set(h, sess);
       }
     }
@@ -1165,26 +1176,48 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     if (!secSet || secSet.require2fa === 'off') return false;
     if (secSet.require2fa === 'everyone') return true;
     if (secSet.require2fa === 'admins') return can(account, 'accounts');
-    return ['accounts', 'ranks', 'groupban', 'gameban', 'bulk', 'shutdown'].some((p) => can(account, p));
+    return ['accounts', 'ranks', 'groupban', 'gameban', 'bulk', 'shutdown', 'moderators', 'discordmod'].some((p) => can(account, p));
   };
 
-  /** Where a request came from: the browser's own ID cookie and a friendly name. No IP addresses are kept (v37). */
+  /**
+   * The IP address a request came from (v44: kept in the owner's sign-in log). When the bot's own
+   * computer passes the request on (Tailscale Serve/Funnel), the real address is in X-Forwarded-For.
+   */
+  const ipOf = (req) => {
+    const plain = (a) => String(a || '').trim().replace(/^::ffff:/i, '');
+    const direct = plain(req.socket && req.socket.remoteAddress);
+    const local = direct === '127.0.0.1' || direct === '::1';
+    const fwd = local ? plain(String(req.headers['x-forwarded-for'] || '').split(',')[0]) : '';
+    const isIp = (a) => require('node:net').isIP(a) !== 0;
+    const ip = fwd && isIp(fwd) ? fwd : direct;
+    return isIp(ip) ? ip : '';
+  };
+  /** Where a request came from: the browser's own ID cookie, a friendly name and the IP address. */
   const deviceOf = (req) => {
     const m = /(?:^|;\s*)dd=([a-f0-9]{32})/.exec(req.headers.cookie || '');
-    return { id: m ? m[1] : null, label: deviceName(req.headers['user-agent']) };
+    return { id: m ? m[1] : null, label: deviceName(req.headers['user-agent']), ip: ipOf(req) };
   };
 
   /** Logs someone in: a session cookie, plus a lasting device cookie so new devices can be spotted. */
+  const LOCKED_MESSAGE = () => `This account is locked after too many wrong passwords. Ask ${users.ownerName} (the owner) to unlock it.`;
+  /** A staff account was just locked: note it and tell the owner. */
+  function accountLocked(name, device, now, ip = '') {
+    record(name, 'Account locked', `Too many wrong passwords · ${device}`, false);
+    signins.add('failed', name, { device, ip, note: 'Account locked: the owner has to unlock it' }, now);
+    log.log(`Dashboard: ${name}'s account is locked after too many wrong passwords. Unlock it on Staff accounts.`);
+    if (ctx.push) ctx.push.notify('logins', { title: 'Account locked', body: `${name} is locked after too many wrong passwords. Unlock it on Staff accounts.`, url: '/#staff' }, { only: users.ownerName, allowed: () => true }).catch(() => {});
+  }
+
   function finishLogin(req, res, account, now, backupLeft = null) {
     const token = crypto.randomBytes(32).toString('hex');
     const dev = deviceOf(req);
     const deviceId = dev.id || crypto.randomBytes(16).toString('hex');
-    sessions.set(hashToken(token), { expiry: now + SESSION_MS, user: account.name, fp: accountFp(account.name), created: now, lastSeen: now, device: dev.label });
+    sessions.set(hashToken(token), { expiry: now + SESSION_MS, user: account.name, fp: accountFp(account.name), created: now, lastSeen: now, device: dev.label, ip: dev.ip });
     saveSessions();
     log.log(`Dashboard: ${account.name} logged in.`);
     record(account.name, 'Logged in', dev.label);
     const isNew = ctx.security.noteDevice(account.name, deviceId, dev.label, now);
-    signins.add('in', account.name, { device: dev.label, newDevice: isNew && ctx.security.rec(account.name).devices.length > 1, twoStep: ctx.security.hasTwoStep(account.name) }, now);
+    signins.add('in', account.name, { device: dev.label, ip: dev.ip, newDevice: isNew && ctx.security.rec(account.name).devices.length > 1, twoStep: ctx.security.hasTwoStep(account.name) }, now);
     if (isNew) alertNewDevice(account, dev).catch((err) => log.error(`Dashboard: couldn't send the new-device alert (${err.message}).`));
     const cookies = [
       `dash=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`,
@@ -1239,7 +1272,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https://*.rbxcdn.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https://*.rbxcdn.com https://cdn.discordapp.com https://media.discordapp.net https://i.imgur.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
       ...headers,
     });
     res.end(isJson ? JSON.stringify(body) : body);
@@ -1369,7 +1402,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       if (!route.startsWith('/api/')) return send(res, 404, { error: 'Not found' });
 
       // Writes must come from the dashboard page itself (stops other websites sending requests).
-      const pictureUpload = (route === '/api/appicon' || route === '/api/myavatar' || route === '/api/botupdate' || route === '/api/evidence') && String(req.headers['content-type'] || '') === 'application/octet-stream';
+      const pictureUpload = (route === '/api/appicon' || route === '/api/myavatar' || route === '/api/botupdate' || route === '/api/evidence' || route === '/api/placepublish') && String(req.headers['content-type'] || '') === 'application/octet-stream';
       if ((req.method === 'POST' || req.method === 'DELETE') && (req.headers['x-dashboard'] !== '1' || (!pictureUpload && req.method === 'POST' && !String(req.headers['content-type'] || '').startsWith('application/json')))) {
         return send(res, 403, { error: 'Forbidden' });
       }
@@ -1410,7 +1443,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         qrLogins.delete(str(body.id, 30));
         const acc = users.get(q.approvedBy);
         if (!acc || !acc.enabled) return send(res, 403, { error: 'That account is switched off.' });
-        signins.add('in', acc.name, { device: deviceOf(req).label, note: 'Approved from their phone' });
+        signins.add('in', acc.name, { device: deviceOf(req).label, ip: ipOf(req), note: 'Approved from their phone' });
         return finishLogin(req, res, acc, Date.now());
       }
       if (route === '/api/login' && req.method === 'POST') {
@@ -1422,12 +1455,18 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         const known = users.get(name); // for the sign-in log: the proper name, if the account exists
         const who = known ? known.name : name;
         const devName = deviceOf(req).label;
-        if (recent.length >= 5 || allFailures.length >= 30) {
-          if (name) signins.add('failed', who, { device: devName, note: 'Too many wrong passwords (waiting 10 minutes)' }, now);
+        if (users.isLocked(name)) {
+          signins.add('failed', who, { device: devName, ip: ipOf(req), note: 'Account locked (too many wrong passwords)' }, now);
+          return send(res, 403, { error: LOCKED_MESSAGE(), locked: true });
+        }
+        // Real staff accounts are locked after 5 wrong passwords, so the all-names limit only
+        // applies to names that aren't accounts (a flood of guesses can't lock everyone out).
+        if (recent.length >= 5 || (allFailures.length >= 30 && !known)) {
+          if (name) signins.add('failed', who, { device: devName, ip: ipOf(req), note: 'Too many wrong passwords (waiting 10 minutes)' }, now);
           return send(res, 429, { error: 'Too many wrong passwords. Wait 10 minutes.' });
         }
         if (require('./more/guard').isPanic(ctx) && !users.isOwner(name)) {
-          signins.add('failed', who, { device: devName, note: 'Dashboard locked (panic button)' }, now);
+          signins.add('failed', who, { device: devName, ip: ipOf(req), note: 'Dashboard locked (panic button)' }, now);
           return send(res, 403, { error: 'The dashboard is locked by the owner right now. Try again later.' });
         }
         const account = users.check(name, body.password);
@@ -1436,16 +1475,22 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           failures.set(name, recent);
           allFailures.push(now);
           if (name) record(name, 'Wrong password', '', false);
-          if (name) signins.add('failed', who, { device: devName, note: known ? 'Wrong password' : 'No account with that name' }, now);
+          if (name) signins.add('failed', who, { device: devName, ip: ipOf(req), note: known ? 'Wrong password' : 'No account with that name' }, now);
+          const w = users.wrongPassword(name, now);
+          if (w && w.justLocked) {
+            accountLocked(who, devName, now, ipOf(req));
+            return send(res, 403, { error: LOCKED_MESSAGE(), locked: true });
+          }
           return send(res, 401, { error: 'Wrong username or password.' });
         }
         failures.delete(name);
+        users.clearFailed(account.name);
         if (!account.enabled) {
-          signins.add('failed', account.name, { device: devName, note: 'Account switched off' }, now);
+          signins.add('failed', account.name, { device: devName, ip: ipOf(req), note: 'Account switched off' }, now);
           return send(res, 403, { error: 'This account has been switched off. Ask an admin.' });
         }
         if (users.tempExpired(account.name, now)) {
-          signins.add('failed', account.name, { device: devName, note: 'Temporary password ran out' }, now);
+          signins.add('failed', account.name, { device: devName, ip: ipOf(req), note: 'Temporary password ran out' }, now);
           return send(res, 403, { error: 'Your temporary password has run out. Ask an admin to send you a new one.' });
         }
         // Two-step login: the password was right, now the code from their app.
@@ -1466,18 +1511,26 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         if (t.tries > 5) {
           loginTickets.delete(str(body.ticket, 64));
           record(t.user, 'Too many wrong two-step codes', '', false);
-          signins.add('failed', t.user, { device: deviceOf(req).label, note: 'Too many wrong two-step codes', twoStep: true }, now);
+          signins.add('failed', t.user, { device: deviceOf(req).label, ip: ipOf(req), note: 'Too many wrong two-step codes', twoStep: true }, now);
           return send(res, 429, { error: 'Too many wrong codes. Log in again.', restart: true });
         }
         const account = users.get(t.user);
         if (!account || !account.enabled) return send(res, 401, { error: 'Log in again.', restart: true });
+        if (account.locked) { loginTickets.delete(str(body.ticket, 64)); return send(res, 403, { error: LOCKED_MESSAGE(), locked: true, restart: true }); }
         const v = ctx.security.verify(account.name, body.code, now);
         if (!v.ok) {
           record(account.name, 'Wrong two-step code', '', false);
-          signins.add('failed', account.name, { device: deviceOf(req).label, note: 'Wrong two-step code', twoStep: true }, now);
+          signins.add('failed', account.name, { device: deviceOf(req).label, ip: ipOf(req), note: 'Wrong two-step code', twoStep: true }, now);
+          const w = users.wrongPassword(account.name, now, 'wrong passwords or two-step codes');
+          if (w && w.justLocked) {
+            loginTickets.delete(str(body.ticket, 64));
+            accountLocked(account.name, deviceOf(req).label, now, ipOf(req));
+            return send(res, 403, { error: LOCKED_MESSAGE(), locked: true, restart: true });
+          }
           return send(res, 401, { error: "That code isn't right. Type the newest 6-digit code from your app (or a backup code)." });
         }
         loginTickets.delete(str(body.ticket, 64));
+        users.clearFailed(account.name);
         if (v.usedBackup) record(account.name, 'Used a backup code', `${v.backupLeft} left`);
         return finishLogin(req, res, account, now, v.usedBackup ? v.backupLeft : null);
       }
@@ -1573,7 +1626,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         sessions.delete(session.key);
         saveSessions();
         record(account.name, 'Logged out');
-        signins.add('out', account.name, { device: (ending && ending.device) || deviceOf(req).label });
+        signins.add('out', account.name, { device: (ending && ending.device) || deviceOf(req).label, ip: ipOf(req) });
         return send(res, 200, { ok: true }, { 'Set-Cookie': 'dash=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
       }
       if (route === '/api/overview' && req.method === 'GET') {
@@ -1649,7 +1702,12 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         if (req.method === 'GET') {
           const seen = sessionsSummary();
           return send(res, 200, {
-            accounts: users.list().map((a) => ({ ...a, devices: (seen[a.name.toLowerCase()] || {}).devices || 0, lastSeen: (seen[a.name.toLowerCase()] || {}).lastSeen || null, twoStep: ctx.security.hasTwoStep(a.name) })),
+            accounts: users.list().map((a) => {
+              // v48: which Discord user is this? Set on the account, or through their linked Roblox account
+              const viaRoblox = !a.discordId && a.roblox && ctx.links ? ctx.links.findByRoblox(a.roblox.id) : null;
+              return { ...a, devices: (seen[a.name.toLowerCase()] || {}).devices || 0, lastSeen: (seen[a.name.toLowerCase()] || {}).lastSeen || null, twoStep: ctx.security.hasTwoStep(a.name), discordVia: a.discordId ? 'set' : viaRoblox ? 'roblox' : null, discordLinked: a.discordId || viaRoblox || null };
+            }),
+            rules: require('./features/accessRules').rules(ctx).get(),
             invites: invites.list().map((i) => {
               const l = ctx.links.get(i.discordId);
               return { ...i, verifiedAs: l ? l.name : null };
@@ -1676,9 +1734,16 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           message = `Account ${made.name} made with ${made.perms.length} of ${PERMISSIONS.length} permissions${made.require2fa ? ' (two-step login required)' : ''}. Give them the username and password. They link their Roblox account themselves in My account.`;
         } else if (op === 'temppassword') {
           const t = users.setTemporary(target);
+          if (account.owner && users.isLocked(t.name)) { users.unlock(t.name); failures.delete(t.name.toLowerCase()); record(account.name, 'Account unlocked', `${t.name} (new temporary password)`); }
           endSessionsOf(t.name, 'Given a new temporary password');
           record(account.name, 'Temporary password made', t.name);
           return send(res, 200, { ok: true, message: `New temporary password made for ${t.name}. They're logged out everywhere. Send them the details now: it's only shown this once.`, welcome: { name: t.name, password: t.password, link: inviteBase(), linkIsLocal: baseIsLocal(), until: t.until, reset: true, require2fa: Boolean((users.get(t.name) || {}).require2fa) && !ctx.security.hasTwoStep(t.name), group: await groupName().catch(() => '') } });
+        } else if (op === 'unlock') {
+          if (!account.owner) throw new UserError('Only the owner can unlock a locked account.');
+          const u = users.unlock(target);
+          failures.delete(u.name.toLowerCase());
+          record(account.name, 'Account unlocked', u.name);
+          return send(res, 200, { ok: true, message: `${u.name} is unlocked and can log in again. If they've forgotten their password, press Reset password too.` });
         } else if (op === 'viewonly') {
           const changed = users.setViewOnly(target, body.on === true);
           endSessionsOf(changed.name, 'Access changed');
@@ -1736,6 +1801,33 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           if (found.name.toLowerCase() === account.name.toLowerCase()) throw new UserError('Use "Log out my other devices" in My account for yourself.');
           endSessionsOf(found.name);
           message = `${found.name} is logged out on every device.`;
+        } else if (op === 'discordid') {
+          const id = String(body.discordId || '').trim();
+          if (id && !/^\d{17,20}$/.test(id)) throw new UserError("That isn't a Discord user ID. In Discord: right-click the person > Copy User ID (turn on Developer Mode first).");
+          const changed = users.setDiscord(target, id || null);
+          record(account.name, 'Discord account set', `${changed.name}: ${id || 'removed'}`);
+          message = id ? `${changed.name}'s staff account is now linked to that Discord account.` : `${changed.name}'s Discord account was removed.`;
+        } else if (op === 'menu') {
+          const changed = users.setMenu(target, body.pages === null ? null : body.pages);
+          record(account.name, 'Short menu', `${changed.name}: ${changed.menu ? `${changed.menu.length} pages` : 'full menu'}`);
+          message = changed.menu ? `Saved. ${changed.name}'s menu shows ${changed.menu.length} pages (plus Overview, Search, My account and Help). They can still tap "Show all pages".` : `Saved. ${changed.name} sees the full menu again.`;
+        } else if (op === 'welcomeall') {
+          if (!account.owner) throw new UserError('Only the owner can do this.');
+          const n = users.welcomeEveryone();
+          record(account.name, 'Welcome setup', `shown again to ${n} accounts`);
+          message = `Done. ${n} staff account${n === 1 ? '' : 's'} will see the "Make it yours" setup the next time they open the dashboard.`;
+        } else if (op === 'rules') {
+          if (!account.owner) throw new UserError('Only the owner can change this.');
+          const AR = require('./features/accessRules');
+          const before = AR.rules(ctx).get();
+          const r = AR.rules(ctx).set({ discordFollowsTicks: body.discordFollowsTicks === true, showDiscordCommands: body.discordFollowsTicks === true && body.showDiscordCommands === true });
+          record(account.name, 'Discord commands', `${r.discordFollowsTicks ? "follow each linked staff member's tick-boxes" : 'use Discord roles again'}${r.showDiscordCommands ? ' (moderation commands shown to everyone)' : ''}`);
+          message = r.discordFollowsTicks ? "Saved. Staff linked to Discord now use their own tick-boxes for the bot's Discord commands. Staff who aren't linked still use their roles." : 'Saved. Discord commands use Discord roles again, for everyone.';
+          if (r.showDiscordCommands !== before.showDiscordCommands) {
+            // Discord decides who sees the commands, so send the list again
+            if (ctx.registerCommands) await ctx.registerCommands().catch(() => {});
+            message += r.showDiscordCommands ? ' /ban, /kick, /channel and the other Discord commands are now shown to everyone, and the bot checks who can use them.' : ' Discord hides the moderation commands from people without the Discord permission again.';
+          }
         } else if (op === 'access') {
           if (target.toLowerCase() === account.name.toLowerCase()) throw new UserError("You can't change your own access. Ask another admin.");
           const disableAt = body.disableAt === undefined ? undefined : body.disableAt === null || body.disableAt === '' ? null : Number(body.disableAt);
@@ -1872,6 +1964,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           const guild = client && client.guilds ? client.guilds.cache.get(id) : null;
           if (body.op === 'enable') {
             if (!guild) throw new UserError("The bot isn't in that server. Add it with the link first.");
+            if (body.enabled !== true && (ctx.config.extraServerIds || []).includes(id)) throw new UserError(`${guild.name} is in EXTRA_SERVER_IDS in settings.txt, so it's always on. Take it out of that line (System > Settings) to switch it off.`);
             ctx.servers.setEnabled(id, body.enabled === true, guild.name);
             if (ctx.registerCommands) await ctx.registerCommands(id).catch(() => {});
             record(account.name, body.enabled === true ? 'Server switched on' : 'Server switched off', guild.name);
@@ -1885,7 +1978,8 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           }
           throw new UserError('Unknown change.');
         }
-        const list = client && client.guilds ? [...client.guilds.cache.values()].map((g) => ({ id: g.id, name: g.name, members: g.memberCount ?? null, main: g.id === String(ctx.config.serverId), enabled: g.id === String(ctx.config.serverId) || ctx.servers.isEnabled(g.id) })) : [];
+        const fromFile = ctx.config.extraServerIds || [];
+        const list = client && client.guilds ? [...client.guilds.cache.values()].map((g) => ({ id: g.id, name: g.name, members: g.memberCount ?? null, main: g.id === String(ctx.config.serverId), enabled: g.id === String(ctx.config.serverId) || ctx.servers.isEnabled(g.id), fromSettings: fromFile.includes(g.id) })) : [];
         list.sort((a, b) => Number(b.main) - Number(a.main) || a.name.localeCompare(b.name));
         let inviteUrl = null;
         try {
@@ -1968,12 +2062,18 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           more.ms(ctx).token();
           return send(res, 200, { ok: true, message: 'New uptime address made. Update it in your uptime checker.' });
         }
+        if (op === 'checkbackup') {
+          const name = str(body.name, 60);
+          if (!bk.listBackups().some((b) => (b.name || b) === name)) return send(res, 400, { error: 'Pick a backup from the list.' });
+          const r = bk.checkBackup(name);
+          return send(res, 200, { ok: true, good: r.ok, message: bk.describeCheck(r) });
+        }
         if (op === 'restore') {
           const name = str(body.name, 40);
           if (!bk.listBackups().some((b) => (b.name || b) === name)) return send(res, 400, { error: 'Pick a backup from the list.' });
           const made = bk.restoreBackup(name);
           record(account.name, 'Backup restored', `${name} (a copy of the data from before was saved as ${made})`);
-          const auto = process.env.XPC_SERVICE_NAME === 'com.robloxadminbot.bot';
+          const auto = process.env.XPC_SERVICE_NAME === 'com.robloxadminbot.bot' || process.env.BOT_IN_DOCKER === '1';
           send(res, 200, { ok: true, message: auto ? 'Restored. The bot is restarting now: refresh this page in about a minute.' : 'Restored. The bot is stopping now: start it again (double-click Start bot automatically.command), then refresh this page.' });
           setTimeout(() => process.exit(75), 600); // automatic start brings it back
           return undefined;
@@ -2017,6 +2117,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         if (body.look === true) return send(res, 200, { code: q.code, device: q.device });
         if (q.approvedBy) return send(res, 409, { error: 'That code has already been used.' });
         if (wantCode.replace('-', '') !== q.code.replace('-', '')) return send(res, 400, { error: "The numbers don't match. Check the other screen." });
+        if (users.isLocked(account.name)) return send(res, 403, { error: LOCKED_MESSAGE() });
         q.approvedBy = account.name;
         record(account.name, 'Logged in another device', q.device);
         return send(res, 200, { ok: true, message: `Logged in on ${q.device}. It opens in a few seconds.` });
@@ -2050,6 +2151,49 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         }
         ops.restartSoon(1500);
         return send(res, 200, { ok: true, message: `Updated to ${info.version || 'the new version'}.${note} The bot is restarting: this page reconnects in about 20 seconds.` });
+      }
+      // v47: publish a place file (.rbxl/.rbxlx saved from Studio) to one of the games, from the dashboard
+      if (route === '/api/placepublish') {
+        if (!account.owner) return send(res, 403, { error: 'Only the owner can publish game updates.' });
+        const games = [];
+        for (const id of [ctx.config.universeId, ...(ctx.config.gameUniverseIds || []), ctx.config.trainingUniverseId, ctx.config.quizUniverseId].map((x) => String(x || '')).filter((x) => /^\d+$/.test(x))) {
+          if (!games.some((g) => g.universeId === id)) games.push({ universeId: id });
+        }
+        if (req.method === 'GET') {
+          for (const g of games) {
+            const info = await ctx.roblox.getGame(g.universeId).catch(() => null);
+            g.name = info ? info.name : `Game ${g.universeId}`;
+            g.rootPlaceId = info && info.rootPlaceId ? String(info.rootPlaceId) : '';
+            g.restart = g.universeId === String(ctx.config.universeId) ? 'main' : (ctx.config.gameUniverseIds || []).map(String).includes(g.universeId) ? g.universeId : '';
+          }
+          return send(res, 200, { games, apiKey: Boolean(ctx.config.apiKey) });
+        }
+        if (req.method !== 'POST') return send(res, 405, { error: 'Use the form.' });
+        const buf = await new Promise((resolve, reject) => {
+          const chunks = [];
+          let size = 0;
+          req.on('data', (c) => {
+            size += c.length;
+            if (size > 100 * 1024 * 1024) { reject(new UserError('That place file is over 100 MB, which is the most Roblox accepts this way. Publish it from Studio instead.')); req.destroy(); } else chunks.push(c);
+          });
+          req.on('end', () => resolve(Buffer.concat(chunks)));
+          req.on('error', reject);
+        });
+        if (!ctx.config.apiKey) throw new UserError('Fill in ROBLOX_API_KEY in settings.txt (System > Settings) first.');
+        if (!users.check(account.name, decodeURIComponent(String(req.headers['x-confirm-password'] || '')))) return send(res, 403, { error: "That password isn't right." });
+        const universeId = String(req.headers['x-universe'] || '');
+        const placeId = String(req.headers['x-place'] || '').trim();
+        const publish = String(req.headers['x-publish'] || '1') !== '0';
+        const fileName = decodeURIComponent(String(req.headers['x-file-name'] || 'place file')).replace(/[^\w .()-]/g, '').slice(0, 80) || 'place file';
+        if (!games.some((g) => g.universeId === universeId)) throw new UserError('Pick one of your games.');
+        if (!/^\d{3,20}$/.test(placeId)) throw new UserError('Type the Place ID (the number in the game\'s web address).');
+        const version = await ctx.cloud.publishPlace(universeId, placeId, buf, { publish });
+        const gameInfo = await ctx.roblox.getGame(universeId).catch(() => null);
+        const gameName = gameInfo ? gameInfo.name : `game ${universeId}`;
+        const mb = (buf.length / 1048576).toFixed(1);
+        record(account.name, publish ? 'Published a game update' : 'Saved a game version', `${gameName} · place ${placeId} · version ${version ?? '?'} · ${fileName} (${mb} MB)`);
+        await postLog(client, ctx.config, buildLogEmbed({ action: publish ? 'Roblox game: new version published' : 'Roblox game: new version saved (not published)', target: `${gameName}\nPlace ${placeId}`, by: `${account.name} (dashboard)`, details: `Version ${version ?? '?'} · ${fileName} (${mb} MB)`, color: COLORS.info }));
+        return send(res, 200, { ok: true, version, publish, message: publish ? `Published ${gameName} (version ${version ?? '?'}). New servers start with it straight away. Players already in a server keep the old version until that server closes or you restart the servers.` : `Saved as version ${version ?? '?'} of ${gameName}, without publishing it. Players won't see it until it's published (in Studio, or here with "Publish" ticked).` });
       }
       // Evidence pictures for a player's record
       if (route === '/api/evidence' && req.method === 'POST') {

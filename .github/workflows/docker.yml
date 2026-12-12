@@ -1,0 +1,32 @@
+name: Docker image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Discord Bot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check docker-compose.yml
+        run: docker compose config --quiet
+      - name: Build the image
+        run: docker build -t bot-test docker
+      - name: Start it with a blank settings file (it should install, start and ask for the settings)
+        run: |
+          cp settings-template.txt settings.txt
+          rm -rf node_modules
+          out="$(timeout 300 docker run --rm -v "$PWD:/bot" bot-test 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "settings.txt needs fixing"
+      - name: Second start skips the install
+        run: |
+          out="$(timeout 120 docker run --rm -v "$PWD:/bot" bot-test 2>&1 || true)"
+          echo "$out"
+          ! echo "$out" | grep -q "Installing the bot's packages"

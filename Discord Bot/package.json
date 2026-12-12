@@ -1,11 +1,12 @@
 {
   "name": "roblox-admin-bot",
-  "version": "42.0.0",
+  "version": "49.0.0",
   "private": true,
   "description": "Discord bot: Roblox group ranking, group kick/ban, and Discord moderation",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "test": "node --test tests/*.test.js"
   },
   "engines": {
     "node": ">=18"

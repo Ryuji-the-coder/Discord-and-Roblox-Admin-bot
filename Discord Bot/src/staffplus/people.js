@@ -101,7 +101,10 @@ async function nextRankChecklist(ctx, robloxId, now = Date.now()) {
   const root = C.rootOf(ctx);
   const membership = await root.roblox.getMembership(robloxId).catch(() => null);
   if (!membership) throw new UserError("That account isn't in the group.");
-  const roles = (await root.roblox.getRoles()).filter((r) => r.rank > 0 && r.rank < 255).sort((a, b) => a.rank - b.rank);
+  // Only ranks the bot can actually give (below its own rank)
+  const bot = await root.roblox.getBotStanding().catch(() => null);
+  const top = bot && bot.rank ? bot.rank : 255;
+  const roles = (await root.roblox.getRoles()).filter((r) => r.rank > 0 && r.rank < 255 && r.rank < top).sort((a, b) => a.rank - b.rank);
   const current = { rank: membership.rank, name: membership.roleName || (roles.find((r) => r.rank === membership.rank) || {}).name || `Rank ${membership.rank}` };
   const nextRole = roles.find((r) => r.rank > membership.rank);
   if (!nextRole) return { current, next: null, items: [], ready: false, note: "You're at the top rank the bot can give. 🎉" };

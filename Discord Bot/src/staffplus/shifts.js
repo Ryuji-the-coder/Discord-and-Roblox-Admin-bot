@@ -69,7 +69,7 @@ function calendarFor(ctx, robloxId, now = Date.now()) {
 
 function calendarLink(ctx, robloxId) {
   const base = String(C.rootOf(ctx).config.dashboardUrl || '').replace(/\/+$/, '');
-  if (!base) throw new UserError('Calendar links need DASHBOARD_URL in settings.txt. Ask the owner.');
+  if (!base) throw new UserError("Calendar links aren't set up yet. Ask the owner.");
   return `${base}/cal/${sp(ctx).calToken(robloxId)}.ics`;
 }
 

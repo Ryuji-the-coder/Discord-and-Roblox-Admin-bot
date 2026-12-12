@@ -17,6 +17,11 @@
 <script src="/features.js" defer></script>
 <script src="/personal.js" defer></script>
 <script src="/big.js" defer></script>
+<script src="/team.js" defer></script>
+<script src="/custom.js" defer></script>
+<script src="/search.js" defer></script>
+<script src="/botlog.js" defer></script>
+<script src="/welcome.js" defer></script>
 </head>
 <body>
 
@@ -122,6 +127,7 @@
     <nav id="nav" class="nav">
       <p class="nav-group">Main</p>
       <button type="button" data-page="overview"><span class="ico" aria-hidden="true">◎</span>Overview</button>
+      <button type="button" data-page="search"><span class="ico" aria-hidden="true">⌕</span>Search</button>
       <button type="button" data-page="players"><span class="ico" aria-hidden="true">☺</span>Players</button>
       <button type="button" data-page="team"><span class="ico" aria-hidden="true">☻</span>Team</button>
       <button type="button" data-page="todo"><span class="ico" aria-hidden="true">☐</span>Team to-do</button>
@@ -142,6 +148,8 @@
       <button type="button" data-page="training" data-perm="lists ranks host"><span class="ico" aria-hidden="true">✪</span>Staff training</button>
       <button type="button" data-page="hub" data-perm="lists ranks host accounts"><span class="ico" aria-hidden="true">♥</span>Staff hub</button>
       <button type="button" data-page="handbook"><span class="ico" aria-hidden="true">📖</span>Handbook &amp; feedback</button>
+      <button type="button" data-page="teamspace"><span class="ico" aria-hidden="true">📌</span>Team space</button>
+      <button type="button" data-page="toolbox"><span class="ico" aria-hidden="true">🧰</span>Toolbox</button>
       <button type="button" data-page="stats"><span class="ico" aria-hidden="true">▤</span>Stats</button>
       <button type="button" data-page="trends" data-perm="lists discordtools"><span class="ico" aria-hidden="true">↗</span>Trends</button>
       <button type="button" data-page="announce" data-perm="announce"><span class="ico" aria-hidden="true">✎</span>Announcements</button>
@@ -154,11 +162,14 @@
       <button type="button" data-page="records" data-perm="lists"><span class="ico" aria-hidden="true">☰</span>Lists &amp; records</button>
       <button type="button" data-page="apps" data-perm="lists ranks"><span class="ico" aria-hidden="true">✉</span>Applications &amp; tickets</button>
       <p class="nav-group">Admin</p>
+      <button type="button" data-page="botlog" data-perm="lists accounts"><span class="ico" aria-hidden="true">📜</span>Bot log</button>
       <button type="button" data-page="staff" data-perm="accounts"><span class="ico" aria-hidden="true">⚙</span>Staff accounts</button>
       <button type="button" data-page="adminlog" data-perm="owner"><span class="ico" aria-hidden="true">☰</span>Admin log</button>
       <button type="button" data-page="system" data-perm="owner"><span class="ico" aria-hidden="true">⚙</span>System</button>
+      <button type="button" data-page="analytics" data-perm="accounts"><span class="ico" aria-hidden="true">📈</span>Analytics</button>
       <button type="button" data-page="addons" data-perm="accounts"><span class="ico" aria-hidden="true">✚</span>Add-ons</button>
       <button type="button" data-page="account"><span class="ico" aria-hidden="true">◉</span>My account</button>
+      <button type="button" data-page="customise"><span class="ico" aria-hidden="true">🎨</span>Customise</button>
       <button type="button" data-page="help" data-perm="owner" data-help-nav="1"><span class="ico" aria-hidden="true">?</span>Help guide</button>
     </nav>
     <div class="side-foot">
@@ -182,6 +193,7 @@
       <form id="globalSearch" class="global-search" role="search">
         <input id="globalInput" placeholder="Find a player…  (press /)" maxlength="40" aria-label="Find a Roblox player">
       </form>
+      <button id="serverSwap" type="button" class="server-swap" hidden aria-label="Switch Discord server" title="Switch Discord server"><span class="ss-ico" aria-hidden="true">⇄</span><span id="serverSwapName">Server</span><span id="serverSwapShort" class="ss-short">Server</span></button>
       <button id="jumpBtn" type="button" class="top-icon" aria-label="Quick jump (Ctrl+K)" title="Quick jump (Ctrl+K)">⌕</button>
       <div class="bell-wrap">
         <button id="bellBtn" type="button" class="top-icon" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">🔔<span id="bellCount" class="bell-count" hidden></span></button>
@@ -191,6 +203,12 @@
     </header>
 
     <div id="toast" class="toast" role="status" hidden></div>
+    <div id="arrangeBar" class="arrange-banner" hidden>
+      <strong>✎ Arranging cards</strong> Use ↑ ↓ ⤒ to move, ▁ to fold, 👁 to hide. Works on every page.
+      <label class="switch-row small"><input type="checkbox" id="arrangeShowHidden"> Show hidden cards</label>
+      <button type="button" id="arrangeDone" class="primary">Done</button>
+      <button type="button" id="arrangeCancel">Cancel</button>
+    </div>
     <div id="teamNotice" class="team-notice" role="note" hidden>
       <strong>📌 Team notice</strong>
       <p id="teamNoticeText"></p>
@@ -1111,11 +1129,39 @@
     </section>
 
     <!-- ------------------------------ STAFF ACCOUNTS ------------------------------ -->
+    <section class="page" data-page="botlog" hidden>
+      <div class="card">
+        <h2>Bot log</h2>
+        <p class="muted small">Everything the bot logs, from every Discord server and this dashboard: bans, kicks, warnings, strikes, ranks, shift and training claims, game actions, lockdowns and more. New entries appear by themselves. Kept for 180 days.</p>
+        <div class="row-fields bl-filters">
+          <label id="blServerWrap" class="field" hidden>Server<select id="blServer"><option value="">All servers</option></select></label>
+          <label class="field">Kind<select id="blKind"><option value="">Everything</option></select></label>
+          <label class="field">Search<input id="blQ" type="search" maxlength="80" placeholder="Name, reason, case number…"></label>
+          <label class="field">Done by<input id="blWho" maxlength="60" placeholder="Staff name"></label>
+          <label class="field">From<input id="blFrom" type="date"></label>
+          <label class="field">To<input id="blTo" type="date"></label>
+        </div>
+        <div class="buttons spaced"><button type="button" id="blClear">Clear filters</button><button type="button" id="blCsv">Download (CSV)</button><span id="blCount" class="muted small"></span></div>
+      </div>
+      <div class="card">
+        <ul id="blList" class="bl-list"></ul>
+        <button type="button" id="blMore" class="spaced" hidden>Show more</button>
+      </div>
+    </section>
+
     <section class="page" data-page="staff" hidden>
       <div class="grid">
         <section class="card wide" id="accountsCard" data-perm="accounts">
           <h3>Staff accounts</h3>
           <p class="muted small">Tap <strong>Edit access</strong> to choose exactly what each person can do, or switch their account off without deleting it.</p>
+          <div id="rulesBox" class="rules-box" hidden>
+            <label class="switch-row"><input type="checkbox" id="ruleDiscordTicks"> <span><strong>Discord commands follow these tick-boxes</strong></span></label>
+            <p class="muted small">When this is on, staff whose account is linked to their Discord account (in <strong>Edit access</strong>) can use the bot's Discord commands that match their ticked permissions, whatever their Discord roles. For example, ticking <em>Announcements</em> lets them use /announce. Staff who aren't linked keep using their Discord roles. Commands that don't match a tick-box (like /servers or /userinfo) always use roles.</p>
+            <label class="switch-row"><input type="checkbox" id="ruleShowDiscord"> <span><strong>Show Discord moderation commands to everyone, so the tick-boxes fully decide</strong></span></label>
+            <p class="muted small">Discord normally hides /ban, /kick, /timeout, /warn and /channel from people without the matching Discord permission, even if their tick-box is on. With this on, everyone in the server sees them in the command list and the bot does the checking: linked staff need the tick-box, everyone else needs the Discord permission. Needs the switch above.</p>
+            <div class="buttons"><button type="button" id="welcomeAll">Show the welcome setup to everyone once</button></div>
+            <p class="muted small">New accounts see the "Make it yours" welcome setup on their first login. This button shows it to everyone else once too.</p>
+          </div>
           <ul id="accounts" class="list accounts"></ul>
 
           <h4>Invite someone from Discord</h4>
@@ -1234,7 +1280,7 @@
       </section>
       <section class="card spaced" id="signinCard">
         <h3>Sign-ins</h3>
-        <p class="muted small">Who signed in and out, when, and on what device. No IP addresses are kept. Kept for 90 days.</p>
+        <p class="muted small">Who signed in and out, when, on what device and from which IP address. Only you (the owner) can see this. Kept for 90 days, then deleted.</p>
         <h4>Signed in now</h4>
         <ul id="siNow" class="list"></ul>
         <h4>History</h4>
@@ -1245,7 +1291,7 @@
           <label class="field">To date<input type="date" id="siTo"></label>
           <div class="buttons"><button type="submit" class="primary">Show</button></div>
         </form>
-        <div class="table-wrap"><table class="table" id="siTable"><thead><tr><th>When (UK)</th><th>Account</th><th>What</th><th>Device</th><th>Details</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap"><table class="table" id="siTable"><thead><tr><th>When (UK)</th><th>Account</th><th>What</th><th>Device</th><th>IP address</th><th>Details</th></tr></thead><tbody></tbody></table></div>
       </section>
     </section>
 
@@ -1361,6 +1407,20 @@
           <h4>Go back to an older version</h4>
           <p id="sysVersion" class="small muted"></p>
           <div class="row"><select id="updCopies" aria-label="Saved versions"></select><button type="button" id="updRollback">Go back</button></div>
+        </section>
+        <section class="card" id="placeCard">
+          <h3>Publish a game update</h3>
+          <p class="small muted">In Roblox Studio, open the game and use <strong>File &gt; Save to File</strong> (a .rbxl file). Pick that file here to publish it without opening Studio again. It replaces the whole place, so always use the file saved from your newest Studio copy.</p>
+          <p id="plNoKey" class="warn-text small" hidden>ROBLOX_API_KEY in settings.txt is empty, so this can't work yet (System &gt; Settings).</p>
+          <div class="stack">
+            <label class="field">Game<select id="plGame"></select></label>
+            <label class="field">Place ID (filled in for the game's start place)<input id="plPlace" inputmode="numeric" maxlength="20" autocomplete="off"></label>
+            <label class="field">Place file<input type="file" id="plFile"></label>
+            <label class="switch-row"><input type="checkbox" id="plPublish" checked> Publish it for players (untick to only save a version)</label>
+          </div>
+          <div class="buttons spaced"><button type="button" id="plGo" class="primary">Publish</button></div>
+          <p id="plInfo" class="small" role="status"></p>
+          <div id="plAfter" class="buttons" hidden><button type="button" id="plRestart">Restart this game's servers now</button></div>
         </section>
         <section class="card">
           <h3>Storage</h3>
@@ -1504,6 +1564,131 @@
           <ul id="dmList" class="list spaced"></ul>
         </section>
       </div>
+    </section>
+
+    <section class="page" data-page="teamspace" hidden>
+      <div class="segmented spaced" id="tmGroups" role="group" aria-label="Sections"></div>
+      <div class="chips" id="tmTypes" role="group" aria-label="Lists"></div>
+      <div class="grid">
+        <section class="card">
+          <p id="tmAbout" class="muted"></p>
+          <form id="tmForm" class="tm-form"></form>
+        </section>
+        <section class="card">
+          <div class="row"><input id="tmSearch" placeholder="Search this list" maxlength="40"><button type="button" id="tmExport">Download (CSV)</button></div>
+          <p id="tmTotals" class="tm-totals" hidden></p>
+          <ul id="tmList" class="list spaced tm-list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="page" data-page="toolbox" hidden>
+      <div class="grid">
+        <section class="card"><h3>Discord time stamps</h3><p class="small muted">Shows the time in everyone's own time zone in Discord.</p><input id="tbTsWhen" type="datetime-local"><ul id="tbTsList" class="list compact spaced"></ul></section>
+        <section class="card"><h3>Discord message preview</h3><textarea id="tbMd" rows="5">**Bold**, *italic*, __underline__, ~~strike~~, `code`, ||spoiler||
+# Big heading
+> Quote</textarea><div id="tbMdOut" class="md-preview"></div><p id="tbMdCount" class="small muted"></p></section>
+        <section class="card"><h3>Colour codes</h3><input id="tbColor" type="color" value="#e8a33d"><p id="tbColorOut" class="small"></p></section>
+        <section class="card"><h3>Random picker and teams</h3><label class="field">Names (one per line or split with commas)<textarea id="tbNames" rows="4"></textarea></label><div class="row"><input id="tbPickCount" type="number" min="1" value="1" aria-label="How many winners"><button type="button" id="tbPick" class="primary">Pick winners</button><input id="tbTeamCount" type="number" min="2" value="2" aria-label="How many teams"><button type="button" id="tbTeams">Make teams</button></div><p id="tbPickOut" class="tb-out"></p></section>
+        <section class="card"><h3>Coin and dice</h3><div class="row"><button type="button" id="tbCoin">Flip a coin</button><input id="tbSides" type="number" min="2" max="1000" value="6" aria-label="Sides"><button type="button" id="tbDice">Roll</button></div><p id="tbLuckOut" class="tb-out"></p></section>
+        <section class="card"><h3>Time zones</h3><input id="tbTzWhen" type="datetime-local"><ul id="tbTzList" class="list compact spaced"></ul></section>
+        <section class="card"><h3>QR code maker</h3><div class="row"><input id="tbQrText" placeholder="A link or some text" maxlength="800"><button type="button" id="tbQrGo">Make</button></div><img id="tbQrImg" alt="QR code" width="220" height="220" class="qr-img" hidden></section>
+        <section class="card"><h3>Points calculator</h3><div class="row"><label class="field">Points you have<input id="tbPtsHave" type="number" min="0" value="0"></label><label class="field">Rank costs<input id="tbPtsNeed" type="number" min="0" value="200"></label><label class="field">Points per order<input id="tbPtsPer" type="number" min="1" value="1"></label></div><p id="tbPtsOut" class="tb-out"></p></section>
+        <section class="card"><h3>Robux calculator</h3><div class="row"><input id="tbRbx" type="number" min="0" value="100" aria-label="Robux"><select id="tbRbxKind"><option value="sale">Sale price: what you get</option><option value="want">What to charge to get this much</option><option value="resale">Limited resale: what you get</option></select></div><p id="tbRbxOut" class="tb-out"></p></section>
+        <section class="card"><h3>Roblox username ↔ ID</h3><form id="tbUserForm" class="row"><input id="tbUser" placeholder="Username or user ID" maxlength="40" autocapitalize="none" spellcheck="false"><button type="submit">Look up</button></form><p id="tbUserOut" class="tb-out"></p></section>
+        <section class="card"><h3>Giveaway codes</h3><div class="row"><input id="tbCodeCount" type="number" min="1" max="200" value="10" aria-label="How many codes"><button type="button" id="tbCodes">Make codes</button></div><textarea id="tbCodeOut" rows="5" readonly aria-label="Codes"></textarea></section>
+        <section class="card"><h3>Days between dates</h3><div class="row"><input id="tbDayA" type="date" aria-label="From"><input id="tbDayB" type="date" aria-label="To"></div><p id="tbDayOut" class="tb-out"></p></section>
+        <section class="card"><h3>Stopwatch</h3><p id="tbSw" class="tb-big">00:00:00</p><div class="row"><button type="button" id="tbSwGo" class="primary">Start</button><button type="button" id="tbSwReset">Reset</button></div></section>
+        <section class="card"><h3>Timer</h3><p id="tbTimer" class="tb-big">00:00</p><div class="row"><input id="tbTimerMin" type="number" min="1" max="600" value="5" aria-label="Minutes"><button type="button" id="tbTimerGo" class="primary">Start</button><button type="button" id="tbTimerStop">Stop</button></div></section>
+      </div>
+    </section>
+
+    <section class="page" data-page="analytics" hidden>
+      <div class="grid">
+        <section class="card wide"><div class="row"><h3>Dashboard activity</h3><select id="anDays"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></div><dl id="anFacts" class="facts"></dl></section>
+        <section class="card"><h3>Actions per day</h3><div id="anPerDay" class="chart"></div></section>
+        <section class="card"><h3>Logins per day</h3><div id="anLogins" class="chart"></div></section>
+        <section class="card"><h3>Most common actions</h3><ol id="anKinds" class="list compact an-list"></ol></section>
+        <section class="card"><h3>Most active staff</h3><ol id="anPeople" class="list compact an-list"></ol></section>
+        <section class="card"><h3>Most common reasons</h3><ol id="anReasons" class="list compact an-list"></ol></section>
+        <section class="card"><h3>When the dashboard is busiest</h3><div id="anHeat" class="heat"></div></section>
+        <section class="card"><h3>Group members</h3><div id="anGroup" class="chart"></div></section>
+        <section class="card"><h3>Discord members</h3><div id="anDiscord" class="chart"></div></section>
+      </div>
+    </section>
+
+    <section class="page" data-page="customise" hidden>
+      <p class="muted">Change how the dashboard looks and is laid out. Only you see your changes. You see them straight away; press <strong>Save</strong> to keep them. Your theme, accent colour and text size are in <strong>My account</strong>.</p>
+      <div class="lk-savebar"><span id="lkDirty" class="warn-text" hidden>Not saved yet</span><button type="button" id="lkSave" class="primary">Save</button><button type="button" id="lkUndo">Undo changes</button><button type="button" id="lkReset" class="danger">Reset everything</button></div>
+      <div class="grid">
+        <section class="card wide"><h3>Ready-made looks</h3><p class="small muted">Try one, then change anything below.</p><div id="lkPresets" class="chips"></div></section>
+        <section class="card"><h3>Colours</h3>
+          <div class="lk-colours">
+            <label class="field">Background<span class="row"><input type="color" data-look="bgColor"><button type="button" class="link small" data-clear="bgColor">Normal</button></span></label>
+            <label class="field">Cards<span class="row"><input type="color" data-look="cardColor"><button type="button" class="link small" data-clear="cardColor">Normal</button></span></label>
+            <label class="field">Side menu<span class="row"><input type="color" data-look="sideColor"><button type="button" class="link small" data-clear="sideColor">Normal</button></span></label>
+            <label class="field">Text<span class="row"><input type="color" data-look="textColor"><button type="button" class="link small" data-clear="textColor">Normal</button></span></label>
+            <label class="field">Faint text<span class="row"><input type="color" data-look="mutedColor"><button type="button" class="link small" data-clear="mutedColor">Normal</button></span></label>
+          </div>
+          <label class="field">Background pattern<select data-look="bg"><option value="none">None</option><option value="dots">Dots</option><option value="grid">Grid</option><option value="sunset">Sunset glow</option><option value="ocean">Ocean glow</option><option value="forest">Forest glow</option><option value="candy">Candy glow</option><option value="night">Night sky</option></select></label>
+        </section>
+        <section class="card"><h3>Shapes and spacing</h3>
+          <label class="field">Rounded corners <span id="lkRadiusVal" class="muted small"></span><input type="range" min="0" max="24" data-look="radius"></label>
+          <label class="field">Space between cards <span id="lkGapVal" class="muted small"></span><input type="range" min="4" max="32" data-look="gap"></label>
+          <label class="switch-row"><input type="checkbox" data-look="shadow"> Shadows under cards</label>
+          <label class="switch-row"><input type="checkbox" data-look="border"> Borders round cards</label>
+          <label class="field">Buttons<select data-look="buttons"><option value="rounded">Rounded</option><option value="pill">Pill</option><option value="square">Square</option></select></label>
+          <label class="switch-row"><input type="checkbox" data-look="bigButtons"> Bigger buttons (easier to tap)</label>
+        </section>
+        <section class="card"><h3>Text</h3>
+          <label class="field">Font<select data-look="font"><option value="system">Normal</option><option value="rounded">Rounded</option><option value="serif">Serif</option><option value="mono">Typewriter</option><option value="readable">Extra readable</option></select></label>
+          <label class="field">Card titles<select data-look="headings"><option value="normal">Normal</option><option value="caps">CAPITALS</option><option value="small">Small</option></select></label>
+          <label class="switch-row"><input type="checkbox" data-look="stripes"> Striped lists</label>
+          <label class="field">Home page greeting ({hello} and {name} are filled in)<input type="text" data-look="greeting" maxlength="80" placeholder="{hello}, {name}! ☕"></label>
+        </section>
+        <section class="card"><h3>Layout</h3>
+          <label class="field">Page width<select data-look="width"><option value="full">Full width</option><option value="wide">Wide</option><option value="narrow">Narrow (easy reading)</option></select></label>
+          <label class="field">Cards side by side<select data-look="columns"><option value="auto">Automatic</option><option value="1">1 column</option><option value="2">2 columns</option><option value="3">3 columns</option></select></label>
+          <label class="field">Side menu width<select data-look="sideWidth"><option value="narrow">Narrow</option><option value="normal">Normal</option><option value="wide">Wide</option></select></label>
+          <label class="switch-row"><input type="checkbox" data-look="sideRight"> Side menu on the right</label>
+          <label class="switch-row"><input type="checkbox" data-look="autoHideSide"> Hide the side menu until I point at the left edge (computer)</label>
+          <label class="field">Open this page when I log in<select id="lkStart" data-look="startPage"><option value="">Overview</option></select></label>
+          <button type="button" id="lkArrange" class="primary spaced">✎ Arrange cards on every page</button>
+        </section>
+        <section class="card"><h3>Top bar</h3>
+          <label class="switch-row"><input type="checkbox" data-look="headerHide" data-list="search"> Hide "Find a player"</label>
+          <label class="switch-row"><input type="checkbox" data-look="headerHide" data-list="jump"> Hide quick jump</label>
+          <label class="switch-row"><input type="checkbox" data-look="headerHide" data-list="bell"> Hide the bell</label>
+          <label class="switch-row"><input type="checkbox" data-look="headerHide" data-list="refresh"> Hide Refresh</label>
+          <label class="switch-row"><input type="checkbox" data-look="headerHide" data-list="title"> Hide the page title</label>
+          <label class="switch-row"><input type="checkbox" data-look="clock"> Show a clock</label>
+          <label class="field">Clock<select data-look="timeFormat"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>
+          <label class="field">Messages pop up<select data-look="toastPos"><option value="bottom">Under the top bar</option><option value="top">At the very top</option></select></label>
+        </section>
+        <section class="card wide"><h3>Menu names and icons</h3><p class="small muted">Rename any page in the menu and give it your own icon (an emoji). Leave empty for the normal one. Tap a group name in the menu to fold it.</p><div id="lkMenu" class="lk-menu"></div></section>
+        <section class="card"><h3>Share your layout</h3><p class="small muted">Copy a code to give someone your layout, or paste theirs.</p><textarea id="lkCode" rows="3" aria-label="Layout code"></textarea><div class="buttons"><button type="button" id="lkExport">Copy my layout code</button><button type="button" id="lkImport">Use this code</button></div></section>
+        <section class="card"><h3>Your own CSS (advanced)</h3><p class="small muted">For people who know CSS. Pictures and outside files aren't allowed.</p><textarea data-look="css" rows="6" spellcheck="false" placeholder=".card { border-width: 2px; }"></textarea></section>
+      </div>
+    </section>
+
+    <section class="page" data-page="search" hidden>
+      <div class="card">
+        <h2>Search the dashboard</h2>
+        <form id="srForm" class="sr-form" role="search">
+          <input id="srQ" type="search" maxlength="60" placeholder="Type anything: a player, a page, a setting, a case number, a note…" aria-label="Search the dashboard" autocomplete="off">
+          <button type="submit" class="primary">Search</button>
+        </form>
+        <div id="srChips" class="chips sr-chips" role="group" aria-label="What to search">
+          <button type="button" class="chip active" data-f="all" aria-pressed="true">Everything</button>
+          <button type="button" class="chip" data-f="pages" aria-pressed="false">Pages &amp; settings</button>
+          <button type="button" class="chip" data-f="players" aria-pressed="false">Players</button>
+          <button type="button" class="chip" data-f="records" aria-pressed="false">Cases &amp; reports</button>
+          <button type="button" class="chip" data-f="team" aria-pressed="false">Team &amp; staff</button>
+          <button type="button" class="chip" data-f="mine" aria-pressed="false">My things</button>
+        </div>
+        <p class="muted small">Finds pages, settings and buttons, help guide sections, players, cases, appeals, bug reports, tickets, Team space posts, the handbook, staff accounts and your notes. You only see what your account is allowed to see. Tip: press Ctrl+K (or ⌕ at the top) to search from any page.</p>
+      </div>
+      <div id="srResults" class="sr-results"></div>
     </section>
 
     <section class="page" data-page="help" hidden>

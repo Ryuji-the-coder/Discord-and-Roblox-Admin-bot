@@ -72,6 +72,10 @@ if saved then
 	if pass and pass >= 1 then
 		config.PassMark = math.floor(pass)
 	end
+	-- Never ask for more right answers than there are questions in an attempt.
+	if tonumber(config.PassMark) and tonumber(config.QuestionsPerQuiz) and config.PassMark > config.QuestionsPerQuiz then
+		config.PassMark = config.QuestionsPerQuiz
+	end
 	print(("[QuizEditor] Using the dashboard's settings: pass mark %s out of %s."):format(tostring(config.PassMark), tostring(config.QuestionsPerQuiz)))
 end
 return config
@@ -119,6 +123,14 @@ print(("[QuizEditor] %d question(s) from the dashboard %s."):format(added, saved
 if #list == 0 then
 	warn("[QuizEditor] No usable questions from the dashboard, so the built-in ones are used.")
 	return builtIn
+end
+-- Replacing, but not enough usable questions for one attempt: add the built-in ones back.
+local perQuiz = tonumber(saved.QuestionsPerQuiz) or 1
+if saved.Mode == "replace" and #list < perQuiz then
+	warn(("[QuizEditor] Only %d usable question(s) from the dashboard (each attempt needs %d), so the built-in ones are added back."):format(#list, perQuiz))
+	for _, q in ipairs(builtIn) do
+		table.insert(list, q)
+	end
 end
 return list
 ]]></ProtectedString>
