@@ -314,7 +314,7 @@ function drawServerSwap() {
   if (btn.hidden || !cur) return;
   const next = on[(on.indexOf(cur) + 1) % on.length];
   $('serverSwapName').textContent = cur.name;
-  // Short name for phones: "Main", or what's left after the main server's name ("Dungeons Cafe HR" -> "HR")
+  // Short name for phones: "Main", or what's left after the main server's name ("My Group HR" -> "HR")
   const mainName = (on.find((x) => x.main) || {}).name || '';
   const rest = !cur.main && mainName && cur.name.toLowerCase().startsWith(mainName.toLowerCase()) ? cur.name.slice(mainName.length).replace(/^[\s\-:|·]+/, '') : '';
   $('serverSwapShort').textContent = cur.main ? 'Main' : (rest || cur.name).slice(0, 12);
