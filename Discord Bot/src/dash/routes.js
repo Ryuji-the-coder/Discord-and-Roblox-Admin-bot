@@ -322,6 +322,10 @@ async function me(env, body, POST, reply) {
     extras.setPrefs(account.name, { status: str(body.status, 10), statusText: str(body.statusText, 60) });
     return reply(200, { ok: true, message: 'Status saved.' });
   }
+  if (op === 'welcomeDone') {
+    if (env.users && typeof env.users.setWelcome === 'function') env.users.setWelcome(account.name, false);
+    return reply(200, { ok: true });
+  }
   if (op === 'seenNews') {
     extras.setPrefs(account.name, { seenVersion: require('./whatsnew').VERSION });
     return reply(200, { ok: true });

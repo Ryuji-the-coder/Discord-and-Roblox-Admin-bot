@@ -16,6 +16,28 @@ function isAllowed(command, interaction, config) {
   return false;
 }
 
+/**
+ * v48: roles, or (when the owner switched it on) the person's own staff-account tick-boxes.
+ * Returns { ok, why }.
+ */
+function allowedFor(command, interaction, config, rootCtx) {
+  let ticks = null;
+  try {
+    const name = command.data && command.data.name ? command.data.name : interaction.commandName;
+    ticks = require('./features/accessRules').discordAccess(rootCtx, name, interaction.user && interaction.user.id);
+  } catch {
+    ticks = null;
+  }
+  if (ticks) {
+    if (ticks.allowed) return { ok: true };
+    const { PERMISSIONS } = require('./dashboardUsers');
+    const p = PERMISSIONS.find((x) => x.key === ticks.perm);
+    const label = p ? p.label.replace(/\s*\(.*$/, '') : ticks.perm;
+    return { ok: false, why: ticks.why ? `Your staff account (${ticks.account}) is ${ticks.why}, so it can't use this command.` : `Your staff account (${ticks.account}) doesn't have the "${label}" permission. Ask the owner if you need it.` };
+  }
+  return isAllowed(command, interaction, config) ? { ok: true } : { ok: false, why: "You don't have a role that's allowed to use this command." };
+}
+
 /** A command's add-on is on (a list of add-ons: any of them). Shared add-ons use the main server's switch. */
 function addonOn(ctx, addon) {
   const { on } = require('./staffplus/common');
@@ -32,7 +54,12 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
     const config = ours ? ctx.config : mainConfig;
     // Add-on buttons and forms (they start with "ao|") work even after a restart.
     if ((interaction.isButton?.() || interaction.isModalSubmit?.()) && String(interaction.customId).startsWith('ao|')) {
-      if (rootCtx.addons) await require('./addons').handleComponent(interaction, rootCtx);
+      if (rootCtx.addons) {
+        // v48: staff decisions made with add-on buttons (approve leave, close a ticket, accept an application...) go in the logs too
+        const watch = autoLogWatch(interaction);
+        await logRun.run(watch.state, () => require('./addons').handleComponent(interaction, rootCtx));
+        await buttonLog(interaction, ours ? ctx : rootCtx, watch).catch(() => {});
+      }
       return;
     }
     // Other buttons are handled by the command that created them.
@@ -56,7 +83,7 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
       try {
         if (!command.autocomplete) await interaction.respond([]);
         else if (command.addon && ctx.addons && !addonOn(ctx, command.addon)) await note('This feature is turned off right now.');
-        else if (!isAllowed(command, interaction, config)) await note("You don't have a role that's allowed to use this command.");
+        else if (!allowedFor(command, interaction, config, rootCtx).ok) await note("You aren't allowed to use this command.");
         else await command.autocomplete(interaction, ctx);
       } catch (err) {
         console.warn(`[autocomplete /${interaction.commandName}]`, err.message);
@@ -70,8 +97,9 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
       return;
     }
 
-    if (!isAllowed(command, interaction, config)) {
-      await interaction.reply({ content: "You don't have a role that's allowed to use this command.", flags: MessageFlags.Ephemeral }).catch(() => {});
+    const access = allowedFor(command, interaction, config, rootCtx);
+    if (!access.ok) {
+      await interaction.reply({ content: access.why, flags: MessageFlags.Ephemeral }).catch(() => {});
       return;
     }
 
@@ -163,10 +191,29 @@ async function autoLog(interaction, ctx, command, { state }) {
   await sendLog(ctx, interaction, { action: action.slice(0, 250), target, details: [text, other].filter(Boolean).join('\n').slice(0, 1000) || undefined, color: e0 && e0.color ? e0.color : COLORS.info });
 }
 
+/** Button actions that are staff decisions (a member entering a giveaway or voting isn't logged). */
+const BUTTON_ACTIONS = /^(approve|approved|deny|denied|accept|accepted|decline|reject|close|closed|reopen|claim|unclaim|fixed|wontfix|done|resolve|resolved|remove|delete|ban|unban|kick|end|reroll|ok|take|lock|unlock|archive|confirm|met|decide|clear|pass|fail|promote|demote|warn|mute|dismiss|keep|reset)$/i;
+
+async function buttonLog(interaction, ctx, { state }) {
+  if (state.logged || !interaction.guildId) return;
+  const [, addon, action] = String(interaction.customId).split('|');
+  if (!addon || !action || !BUTTON_ACTIONS.test(action)) return;
+  const p = state.last || {};
+  const e0 = p.embeds && p.embeds[0] ? (p.embeds[0].data || p.embeds[0]) : null;
+  const title = e0 ? String(e0.title || '') : '';
+  const text = e0 ? String(e0.description || '') : String(p.content || '');
+  if (!e0 && !p.content) return;
+  const { COLORS, sendLog } = require('./util');
+  if (e0 && e0.color === COLORS.danger) return;
+  if (/cancel|didn.?t work|couldn.?t|can.?t|not allowed|only staff|only the|isn.?t|aren.?t|failed|turned off|error|already/i.test(`${title} ${String(p.content || '')}`)) return;
+  const label = (interaction.component && interaction.component.label) || action;
+  await sendLog(ctx, interaction, { action: `${addon[0].toUpperCase()}${addon.slice(1)}: ${label} (button)`.slice(0, 250), target: '-', details: text.slice(0, 1000) || undefined, color: e0 && e0.color ? e0.color : COLORS.info });
+}
+
 /** util.postLog calls this: the command that's running posted its own log entry. */
 function markLogged() {
   const st = logRun.getStore();
   if (st) st.logged = true;
 }
 
-module.exports = { createInteractionHandler, isAllowed, addonOn, markLogged, NO_AUTO_LOG };
+module.exports = { createInteractionHandler, isAllowed, allowedFor, addonOn, markLogged, NO_AUTO_LOG, BUTTON_ACTIONS };

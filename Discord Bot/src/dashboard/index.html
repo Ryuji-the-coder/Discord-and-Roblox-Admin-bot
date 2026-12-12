@@ -21,6 +21,7 @@
 <script src="/custom.js" defer></script>
 <script src="/search.js" defer></script>
 <script src="/botlog.js" defer></script>
+<script src="/welcome.js" defer></script>
 </head>
 <body>
 
@@ -1153,6 +1154,12 @@
         <section class="card wide" id="accountsCard" data-perm="accounts">
           <h3>Staff accounts</h3>
           <p class="muted small">Tap <strong>Edit access</strong> to choose exactly what each person can do, or switch their account off without deleting it.</p>
+          <div id="rulesBox" class="rules-box" hidden>
+            <label class="switch-row"><input type="checkbox" id="ruleDiscordTicks"> <span><strong>Discord commands follow these tick-boxes</strong></span></label>
+            <p class="muted small">When this is on, staff whose account is linked to their Discord account (in <strong>Edit access</strong>) can use the bot's Discord commands that match their ticked permissions, whatever their Discord roles. For example, ticking <em>Announcements</em> lets them use /announce. Staff who aren't linked keep using their Discord roles. Commands that don't match a tick-box (like /servers or /userinfo) always use roles.</p>
+            <div class="buttons"><button type="button" id="welcomeAll">Show the welcome setup to everyone once</button></div>
+            <p class="muted small">New accounts see the "Make it yours" welcome setup on their first login. This button shows it to everyone else once too.</p>
+          </div>
           <ul id="accounts" class="list accounts"></ul>
 
           <h4>Invite someone from Discord</h4>
@@ -1398,6 +1405,20 @@
           <h4>Go back to an older version</h4>
           <p id="sysVersion" class="small muted"></p>
           <div class="row"><select id="updCopies" aria-label="Saved versions"></select><button type="button" id="updRollback">Go back</button></div>
+        </section>
+        <section class="card" id="placeCard">
+          <h3>Publish a game update</h3>
+          <p class="small muted">In Roblox Studio, open the game and use <strong>File &gt; Save to File</strong> (a .rbxl file). Pick that file here to publish it without opening Studio again. It replaces the whole place, so always use the file saved from your newest Studio copy.</p>
+          <p id="plNoKey" class="warn-text small" hidden>ROBLOX_API_KEY in settings.txt is empty, so this can't work yet (System &gt; Settings).</p>
+          <div class="stack">
+            <label class="field">Game<select id="plGame"></select></label>
+            <label class="field">Place ID (filled in for the game's start place)<input id="plPlace" inputmode="numeric" maxlength="20" autocomplete="off"></label>
+            <label class="field">Place file<input type="file" id="plFile"></label>
+            <label class="switch-row"><input type="checkbox" id="plPublish" checked> Publish it for players (untick to only save a version)</label>
+          </div>
+          <div class="buttons spaced"><button type="button" id="plGo" class="primary">Publish</button></div>
+          <p id="plInfo" class="small" role="status"></p>
+          <div id="plAfter" class="buttons" hidden><button type="button" id="plRestart">Restart this game's servers now</button></div>
         </section>
         <section class="card">
           <h3>Storage</h3>
