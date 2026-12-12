@@ -39,10 +39,10 @@ module.exports = {
       const g = community.makeGiveaway(ctx, { guildId: interaction.guildId, prize: interaction.options.getString('prize', true), durationMs: ms, winners: interaction.options.getInteger('winners') || 1, by: interaction.user.tag });
       const msg = await channel.send(community.giveawayMessage(g)).catch(() => null);
       if (!msg) throw new UserError("The bot can't post in that channel.");
-      g.channelId = msg.channelId;
+      g.channelId = msg.channelId || channel.id;
       g.messageId = msg.id;
       xs(ctx).save();
-      return interaction.reply({ embeds: [embed(COLORS.ok, 'Giveaway started', `Posted in <#${msg.channelId}>. It ends <t:${Math.floor(g.endsAt / 1000)}:R> and draws the winners by itself.`)], flags: MessageFlags.Ephemeral });
+      return interaction.reply({ embeds: [embed(COLORS.ok, 'Giveaway started', `Posted in <#${g.channelId}>. It ends <t:${Math.floor(g.endsAt / 1000)}:R> and draws the winners by itself.`)], flags: MessageFlags.Ephemeral });
     }
     const g = xs(ctx).giveaways.find((x) => x.id === interaction.options.getString('giveaway', true) && x.guildId === interaction.guildId);
     if (!g) throw new UserError('Pick a giveaway from the list.');

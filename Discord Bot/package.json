@@ -1,6 +1,6 @@
 {
   "name": "roblox-admin-bot",
-  "version": "48.0.0",
+  "version": "48.1.0",
   "private": true,
   "description": "Discord bot: Roblox group ranking, group kick/ban, and Discord moderation",
   "main": "src/index.js",
