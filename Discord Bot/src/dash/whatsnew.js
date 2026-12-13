@@ -12,6 +12,7 @@ const NOTES = [
   'Backups: a Check button for each backup, and an optional monthly check.',
   'New add-on: Game health check (data stores, bans and game scripts, every 3 hours).',
   'The message preview shows pictures from Discord and Imgur links.',
+  'Fix (49.1): updating from the System page now always restarts the bot, even if it was started by hand. If a new version can\'t start, the bot goes back to the old one by itself and says why.',
 ];
 
 module.exports = { VERSION, NOTES };

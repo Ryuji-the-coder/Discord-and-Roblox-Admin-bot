@@ -453,8 +453,9 @@ async function checkup(ctx, client, { addons } = {}) {
 }
 
 /** Restarts the bot (the automatic start brings it straight back). */
-function restartSoon(ms = 1000) {
-  setTimeout(() => process.exit(75), ms);
+/** Restarts the bot (works with automatic start, Docker, or a bot started by hand). Returns a sentence about it. */
+function restartSoon(ms = 1000, update = null) {
+  return require('./restart').restart(ms, update);
 }
 
 module.exports = { inspectUpdate, applyUpdate, rollback, codeCopies, npmInstall, readSettings, saveSettings, readLog, storage, cleanUp, checkup, restartSoon, BOT_DIR, KEEP };

@@ -35,8 +35,8 @@ async function sysSettings(env, body, POST, reply) {
   checkPassword(env, body.password);
   const changed = ops.saveSettings(body.changes || {});
   env.record(env.account.name, 'Changed settings', changed.join(', '));
-  if (body.restart === true) ops.restartSoon(1500);
-  return reply(200, { ok: true, message: `Saved ${changed.length} setting${changed.length === 1 ? '' : 's'} (${changed.join(', ')}).${body.restart === true ? ' The bot is restarting so they take effect: this page reconnects in about 20 seconds.' : ' They take effect when the bot restarts.'}` });
+  const how = body.restart === true ? ops.restartSoon(1500) : '';
+  return reply(200, { ok: true, message: `Saved ${changed.length} setting${changed.length === 1 ? '' : 's'} (${changed.join(', ')}).${body.restart === true ? ` ${how} This page reconnects by itself.` : ' They take effect when the bot restarts.'}` });
 }
 
 async function sysLog(env, body, POST, reply) {
@@ -58,21 +58,21 @@ async function sysVersions(env, body, POST, reply) {
   if (!POST) {
     let version = '';
     try { version = require('../../package.json').version; } catch { version = ''; }
-    return reply(200, { version, dashboard: require('../dash/whatsnew').VERSION, copies: ops.codeCopies() });
+    return reply(200, { version, dashboard: require('../dash/whatsnew').VERSION, copies: ops.codeCopies(), lastUpdate: require('./restart').lastUpdate(), runsBy: require('./restart').supervisor() });
   }
   const op = str(body.op, 20);
   if (op === 'restart') {
     env.record(env.account.name, 'Restarted the bot', '');
-    ops.restartSoon(1000);
-    return reply(200, { ok: true, message: 'Restarting. This page reconnects in about 20 seconds.' });
+    const how = ops.restartSoon(1000);
+    return reply(200, { ok: true, message: `${how} This page reconnects by itself.` });
   }
   if (op === 'rollback') {
     checkPassword(env, body.password);
     const name = str(body.name, 60);
     const copy = ops.rollback(name);
     env.record(env.account.name, 'Went back to an older bot version', `${name} (the version before was saved as ${copy})`);
-    ops.restartSoon(1500);
-    return reply(200, { ok: true, message: 'Put the older version back. The bot is restarting: this page reconnects in about 20 seconds.' });
+    const how = ops.restartSoon(1500);
+    return reply(200, { ok: true, message: `Put the older version back. ${how} This page reconnects by itself.` });
   }
   throw new UserError('Unknown request.');
 }

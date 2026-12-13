@@ -43,7 +43,8 @@ function allowedFor(command, interaction, config, rootCtx) {
     try {
       const AR = require('./features/accessRules');
       const need = AR.discordPermsOf(command);
-      if (need !== null && AR.rules(rootCtx).get().showDiscordCommands) {
+      // only the commands that are actually shown to everyone (the rest Discord still hides as before)
+      if (need !== null && AR.COMMAND_PERMS[command.data.name] && AR.rules(rootCtx).get().showDiscordCommands) {
         const perms = interaction.memberPermissions;
         const ok = perms && typeof perms.has === 'function' && perms.has(need);
         if (!ok) return { ok: false, why: "You don't have the Discord permission this command needs." };

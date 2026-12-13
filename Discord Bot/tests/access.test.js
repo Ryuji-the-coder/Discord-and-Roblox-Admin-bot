@@ -77,6 +77,14 @@ test('show Discord commands to everyone: the bot checks the Discord permission i
   assert.equal((await go(JAKE, PermissionFlagsBits.BanMembers)).ran, false, 'linked staff without the tick-box can\'t, even with the Discord permission');
   const AR = require(path.join(SRC, 'features', 'accessRules.js'));
   assert.equal(AR.commandJson(ctx, ban).default_member_permissions, null, 'sent to Discord without the permission, so everyone sees it');
+  const info = { access: 'discord', data: new SlashCommandBuilder().setName('userinfo').setDescription('x').setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers), execute: async (i) => { ran.push('userinfo'); await i.reply({ content: 'done' }); } };
+  const h3 = createInteractionHandler({ config: ctx.config, commands: new Collection([['userinfo', info]]), ctx });
+  ran.length = 0;
+  await h3({ commandName: 'userinfo', guildId: MAIN, client: {}, user: { id: BOB, tag: 'x' }, member: { roles: { cache: { hasAny: () => false } } }, memberPermissions: new PermissionsBitField(0n),
+    isChatInputCommand: () => true, isAutocomplete: () => false, isButton: () => false, isModalSubmit: () => false, isMessageContextMenuCommand: () => false, inCachedGuild: () => true,
+    options: { getSubcommand: () => null, getSubcommandGroup: () => null, data: [] }, reply: async () => {}, deferReply: async () => {}, editReply: async () => {} });
+  assert.equal(ran.length, 1, 'commands without a tick-box are left to Discord, as before');
+  assert.equal(AR.commandJson(ctx, info).default_member_permissions, String(PermissionFlagsBits.ModerateMembers), 'and Discord still hides them');
   ctx.accessRules.set({ discordFollowsTicks: true, showDiscordCommands: false });
   assert.equal(AR.commandJson(ctx, ban).default_member_permissions, String(PermissionFlagsBits.BanMembers));
   ctx.accessRules.set({ discordFollowsTicks: false, showDiscordCommands: true });

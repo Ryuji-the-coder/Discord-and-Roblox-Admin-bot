@@ -34,7 +34,10 @@
 
   async function loadVersions() {
     const r = await api('/api/sys/versions');
-    $('sysVersion').textContent = `Running version ${r.version || '?'} (dashboard ${r.dashboard}).`;
+    const u = r.lastUpdate;
+    const upd = !u ? '' : u.state === 'done' ? ` Last update: ${u.from || '?'} → ${u.to} worked.` : u.state === 'rolledback' ? ` ⚠️ The update to ${u.to} couldn't start${u.error ? ` (${u.error})` : ''}, so the bot went back to ${u.from}.` : u.state === 'starting' ? ` The update to ${u.to} is still starting${u.tries ? ` (try ${u.tries})` : ''}${u.error ? `: ${u.error}` : ''}.` : '';
+    const how = r.runsBy === 'launchd' ? ' Starts by itself (Mac automatic start).' : r.runsBy === 'docker' ? ' Runs in Docker.' : r.runsBy === 'none' ? ' Started by hand: restarts open a new copy in the background.' : '';
+    $('sysVersion').textContent = `Running version ${r.version || '?'} (dashboard ${r.dashboard}).${how}${upd}`;
     $('updCopies').replaceChildren(...(r.copies.length ? r.copies.map((c) => { const o = el('option', c.replace(/^code-/, 'Saved ').replace(/T(\d\d)-(\d\d)-(\d\d)$/, ' at $1:$2')); o.value = c; return o; }) : [el('option', 'No saved versions yet')]));
     $('updRollback').disabled = !r.copies.length;
   }
@@ -96,16 +99,37 @@
     if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
     return data;
   }
-  function waitForRestart() {
+  // v49.1: waits up to 5 minutes (installing packages can be slow), then says what happened
+  function waitForRestart(expectVersion = '') {
     toast('Restarting… this page reconnects by itself.', true);
     let tries = 0;
+    let warned = false;
     const t = setInterval(async () => {
       tries += 1;
       try {
         const r = await fetch('/api/branding', { credentials: 'same-origin' });
-        if (r.ok && tries > 3) { clearInterval(t); location.reload(); }
+        if (r.ok && tries > 3) {
+          clearInterval(t);
+          let v = null;
+          try { v = await (await fetch('/api/sys/versions', { credentials: 'same-origin', headers: { 'X-Dashboard': '1' } })).json(); } catch { v = null; }
+          const u = v && v.lastUpdate;
+          if (u && u.state === 'rolledback' && expectVersion && u.to === expectVersion) {
+            alert(`The update to ${u.to} couldn't start${u.error ? `: ${u.error}` : ''}.\n\nThe bot went back to ${u.from} by itself, so it's still working. Send this message to Claude.`);
+          } else if (v && expectVersion && v.version && v.version !== expectVersion) {
+            alert(`The bot is back, but it's still on version ${v.version} (not ${expectVersion}). Send this message to Claude.`);
+          }
+          location.reload();
+          return;
+        }
       } catch { /* still restarting */ }
-      if (tries > 60) clearInterval(t);
+      if (tries === 30 && !warned) {
+        warned = true;
+        toast("Still restarting… (installing packages can take a few minutes). If it doesn't come back: on the Mac, double-click Show bot messages.command; on the NAS, open Container Manager > Container > the bot > Log.", false);
+      }
+      if (tries > 100) {
+        clearInterval(t);
+        toast("The bot hasn't come back after 5 minutes. On the Mac, double-click Start bot automatically.command. On the NAS, start the project in Container Manager. Then refresh this page.", false);
+      }
     }, 3000);
   }
 
@@ -132,7 +156,7 @@
     $('updApply').addEventListener('click', (e) => {
       const pw = prompt('Type your password to install the update:');
       if (!pw) return;
-      busy(e.target, async () => { const r = await sendUpdate('apply', pw); toast(r.message, true); waitForRestart(); });
+      busy(e.target, async () => { const r = await sendUpdate('apply', pw); toast(r.message, true); waitForRestart(r.version || ''); });
     });
     $('updRollback').addEventListener('click', (e) => {
       const name = $('updCopies').value;
