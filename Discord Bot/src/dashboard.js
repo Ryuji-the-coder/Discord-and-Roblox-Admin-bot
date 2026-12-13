@@ -2073,9 +2073,8 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           if (!bk.listBackups().some((b) => (b.name || b) === name)) return send(res, 400, { error: 'Pick a backup from the list.' });
           const made = bk.restoreBackup(name);
           record(account.name, 'Backup restored', `${name} (a copy of the data from before was saved as ${made})`);
-          const auto = process.env.XPC_SERVICE_NAME === 'com.robloxadminbot.bot' || process.env.BOT_IN_DOCKER === '1';
-          send(res, 200, { ok: true, message: auto ? 'Restored. The bot is restarting now: refresh this page in about a minute.' : 'Restored. The bot is stopping now: start it again (double-click Start bot automatically.command), then refresh this page.' });
-          setTimeout(() => process.exit(75), 600); // automatic start brings it back
+          const how = ops.restartSoon(600);
+          send(res, 200, { ok: true, message: `Restored. ${how} Refresh this page in about a minute.` });
           return undefined;
         }
         return send(res, 400, { error: 'Unknown request.' });
@@ -2149,8 +2148,8 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           const r = await ops.npmInstall();
           note = r.ok ? ' New packages were installed.' : ` Installing new packages didn't work, so open Terminal in the bot folder and type npm install. (${r.output.slice(-300)})`;
         }
-        ops.restartSoon(1500);
-        return send(res, 200, { ok: true, message: `Updated to ${info.version || 'the new version'}.${note} The bot is restarting: this page reconnects in about 20 seconds.` });
+        const how = ops.restartSoon(1500, { from: info.currentVersion, to: info.version, copy });
+        return send(res, 200, { ok: true, version: info.version, message: `Updated to ${info.version || 'the new version'}.${note} ${how} This page reconnects by itself. If the new version can't start, the bot goes back to ${info.currentVersion || 'the old version'} by itself.` });
       }
       // v47: publish a place file (.rbxl/.rbxlx saved from Studio) to one of the games, from the dashboard
       if (route === '/api/placepublish') {

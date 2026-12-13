@@ -104,6 +104,7 @@ function claimSingleInstance() {
 }
 
 function fail(message) {
+  try { require('./big/restart').onFail(message, { rollback: (name) => require('./big/ops').rollback(name) }); } catch { /* fine */ }
   console.error(`\nSTOPPED: ${message}\n`);
   process.exit(1);
 }
@@ -129,6 +130,8 @@ async function checkRobloxLogin(roblox, config) {
 }
 
 async function main() {
+  // v49.1: if a new version keeps failing to start, put the previous one back
+  require('./big/restart').onStart({ rollback: (name) => require('./big/ops').rollback(name) });
   let config;
   try {
     config = loadConfig();
@@ -250,6 +253,7 @@ async function main() {
   const wire = (cl) => {
   cl.once(Events.ClientReady, async (c) => {
     console.log(`Discord: logged in as ${c.user.tag}`);
+    require('./big/restart').onReady(); // v49.1: an update that got this far has worked
     require('./features/botLog').install(ctx, c); // v46: dashboard Bot log + copies to an "every log" channel
     checkTempBans();
     startDashboard(ctx, c);
