@@ -33,6 +33,7 @@ const PERMISSIONS = [
   { key: 'announce', label: 'Announcements (game, group shout, Discord) and saved messages', actions: ['gameannounce', 'shout', 'discordannounce', 'discordpost', 'savetemplate', 'deletetemplate'] },
   { key: 'host', label: 'Host, book, claim and conclude shifts and training sessions (announced in the game and Discord)', actions: ['hostsession', 'endsession', 'schedulesession', 'cancelsession', 'claimslot', 'unclaimslot', 'removeclaim', 'stoprepeat'] },
   { key: 'discordtools', label: 'Discord channel tools (lock, unlock, slowmode), linked accounts and closing tickets', actions: ['lockchannel', 'unlockchannel', 'slowmode', 'unlink', 'ticketclose'] },
+  { key: 'discordmod', label: 'Discord bans, kicks, timeouts and warnings (the Discord commands, when they follow these tick-boxes)', actions: [] },
   { key: 'lists', label: 'See lists (bans, join requests, audit log, activity)', actions: [] },
   { key: 'moderators', label: 'Add and remove in-game moderators', actions: ['addmod', 'removemod', 'resyncmods'] },
   { key: 'quiz', label: 'Quiz Centre: blacklist players and let them retake the quiz', actions: ['quizblacklist', 'quizunblacklist', 'quizresync', 'quizretake'] },
@@ -58,6 +59,7 @@ function permsOf(u) {
   return u.role === 'admin' ? [...PRESETS.full] : [...PRESETS.moderator];
 }
 const NAME_RULE = /^[A-Za-z0-9_.-]{3,20}$/;
+const LOCK_AFTER = 5; // wrong passwords (or two-step codes) in a row before a staff account is locked
 const TEMP_DAYS = 7; // a temporary password stops working after this many days
 
 /** A random temporary password that's easy to type, e.g. cafe-7Kq2-mP9x (no 0/O or 1/l/I). */
@@ -111,7 +113,60 @@ class DashboardUsers {
     const u = this.users[String(name).toLowerCase()];
     if (!u) return null;
     const timeUp = Boolean(u.disableAt && Date.now() >= u.disableAt); // switched off even if the bot was off at that moment
-    return { name: u.name, perms: u.viewOnly ? [...ALL] : permsOf(u), viewOnly: u.viewOnly === true, enabled: u.disabled !== true && !timeUp, disableAt: u.disabled || timeUp ? null : u.disableAt || null, owner: false, roblox: proven(u.roblox), robloxUnverified: unproven(u.roblox), discordId: u.discordId || null, mustChange: Boolean(u.mustChange), tempUntil: u.mustChange ? u.tempUntil || null : null, require2fa: u.require2fa === true };
+    return { name: u.name, perms: u.viewOnly ? [...ALL] : permsOf(u), viewOnly: u.viewOnly === true, enabled: u.disabled !== true && !timeUp, disableAt: u.disabled || timeUp ? null : u.disableAt || null, owner: false, roblox: proven(u.roblox), robloxUnverified: unproven(u.roblox), discordId: u.discordId || null, mustChange: Boolean(u.mustChange), tempUntil: u.mustChange ? u.tempUntil || null : null, require2fa: u.require2fa === true, locked: Boolean(u.locked), lockedAt: u.locked ? u.locked.at || null : null, failedLogins: u.failedLogins || 0, menu: Array.isArray(u.menu) ? [...u.menu] : null, welcome: u.welcome === true };
+  }
+
+  /** Locked after LOCK_AFTER wrong passwords in a row. Only the owner can unlock it. Never the owner account. */
+  isLocked(name) {
+    const u = this.users[String(name || '').toLowerCase()];
+    return Boolean(u && u.locked);
+  }
+
+  /**
+   * Counts a wrong password (or two-step code) for a staff account.
+   * Returns { locked, justLocked, left } (left = tries before it locks). Owner and unknown names: null.
+   */
+  wrongPassword(name, now = Date.now(), why = 'wrong passwords') {
+    const key = String(name || '').trim().toLowerCase();
+    if (!key || this.isOwner(key)) return null;
+    const u = this.users[key];
+    if (!u) return null;
+    if (u.locked) return { locked: true, justLocked: false, left: 0 };
+    u.failedLogins = (u.failedLogins || 0) + 1;
+    let justLocked = false;
+    if (u.failedLogins >= LOCK_AFTER) {
+      u.locked = { at: now, why: `${LOCK_AFTER} ${why} in a row` };
+      justLocked = true;
+    }
+    this.save();
+    return { locked: Boolean(u.locked), justLocked, left: Math.max(0, LOCK_AFTER - u.failedLogins) };
+  }
+
+  /** A correct login: start counting wrong passwords from zero again. */
+  clearFailed(name) {
+    const u = this.users[String(name || '').toLowerCase()];
+    if (u && u.failedLogins) {
+      delete u.failedLogins;
+      this.save();
+    }
+  }
+
+  /** The owner unlocks a locked account. Returns the account. */
+  unlock(name) {
+    const key = String(name || '').toLowerCase();
+    if (this.isOwner(key)) throw new UserError("The owner account can't be locked.");
+    const u = this.users[key];
+    if (!u) throw new UserError('There is no account with that name.');
+    if (!u.locked) throw new UserError(`${u.name} isn't locked.`);
+    delete u.locked;
+    delete u.failedLogins;
+    this.save();
+    return this.get(key);
+  }
+
+  /** Locked accounts, for the owner's notifications. */
+  lockedNames() {
+    return Object.values(this.users).filter((u) => u.locked).map((u) => u.name);
   }
 
   /** Checks a login. Returns the account or null. Takes about the same time either way. */
@@ -178,6 +233,57 @@ class DashboardUsers {
   }
 
   /** The account linked to a Discord user (made from a Discord invite), or null. */
+  /** v48: the short menu the owner/admin picked for this account (page names), or null for the full menu. */
+  setMenu(name, pages) {
+    const u = this.users[String(name || '').toLowerCase()];
+    if (!u) throw new UserError('There is no account with that name.');
+    if (pages === null) delete u.menu;
+    else {
+      if (!Array.isArray(pages)) throw new UserError('Pick the pages.');
+      const clean = [...new Set(pages.map((x) => String(x)).filter((x) => /^[a-z]{2,20}$/.test(x)))].slice(0, 60);
+      if (!clean.length) throw new UserError('Tick at least one page for their short menu, or switch the short menu off.');
+      u.menu = clean;
+    }
+    this.save();
+    return this.get(u.name);
+  }
+
+  /** v48: show (or stop showing) the "Make it yours" welcome setup on their next login. */
+  setWelcome(name, on) {
+    const u = this.users[String(name || '').toLowerCase()];
+    if (!u) return null;
+    if (on) u.welcome = true;
+    else delete u.welcome;
+    this.save();
+    return this.get(u.name);
+  }
+
+  /** v48: every staff account sees the welcome setup once more. Returns how many. */
+  welcomeEveryone() {
+    let n = 0;
+    for (const u of Object.values(this.users)) {
+      u.welcome = true;
+      n += 1;
+    }
+    this.save();
+    return n;
+  }
+
+  /** v48: link (or unlink, with null) the account's Discord user. One account per Discord user. */
+  setDiscord(name, discordId) {
+    const u = this.users[String(name || '').toLowerCase()];
+    if (!u) throw new UserError(this.isOwner(name) ? "The owner's Discord account isn't needed: the owner can always use everything." : 'There is no account with that name.');
+    if (discordId) {
+      const other = Object.values(this.users).find((x) => x !== u && x.discordId && String(x.discordId) === String(discordId));
+      if (other) throw new UserError(`That Discord account is already linked to ${other.name}.`);
+      u.discordId = String(discordId);
+    } else {
+      delete u.discordId;
+    }
+    this.save();
+    return this.get(u.name);
+  }
+
   findByDiscord(discordId) {
     const u = Object.values(this.users).find((x) => x.discordId && String(x.discordId) === String(discordId));
     return u ? this.get(u.name) : null;
@@ -196,6 +302,7 @@ class DashboardUsers {
     if (viewOnly) this.users[key].viewOnly = true;
     if (roblox) this.users[key].roblox = { id: String(roblox.id), name: String(roblox.name), verified: true }; // from their /verify link
     if (discordId) this.users[key].discordId = String(discordId);
+    this.users[key].welcome = true; // v48: "Make it yours" on their first login
     this.save();
     return this.get(key);
   }
@@ -311,4 +418,4 @@ class DashboardUsers {
 
 module.exports = {
   makeTempPassword,
-  TEMP_DAYS, DashboardUsers, PERMISSIONS, PRESETS, ACTION_PERMISSION, MIN_PASSWORD };
+  TEMP_DAYS, DashboardUsers, PERMISSIONS, PRESETS, ACTION_PERMISSION, MIN_PASSWORD, LOCK_AFTER };

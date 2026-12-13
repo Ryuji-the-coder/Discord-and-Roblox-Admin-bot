@@ -45,13 +45,32 @@ function iCloudDir(home = os.homedir()) {
   return path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
 }
 
+/** v48: Google Drive's "My Drive" folder on a Mac (Google Drive for desktop), or null. */
+function googleDriveDir(home = os.homedir()) {
+  const base = path.join(home, 'Library', 'CloudStorage');
+  let names = [];
+  try { names = fs.readdirSync(base).filter((n) => n.startsWith('GoogleDrive')).sort(); } catch { return null; }
+  for (const n of names) {
+    for (const sub of ['My Drive', 'Mon Drive', 'Meine Ablage']) {
+      const p = path.join(base, n, sub);
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return null;
+}
+
 /**
- * Copies a finished backup folder to iCloud Drive and/or another folder, keeping
+ * Copies a finished backup folder to iCloud Drive, Google Drive and/or another folder, keeping
  * the newest `keep` there too. Returns [{ where, ok, error }].
  */
-function copyOffsite(made, { icloud = false, copyTo = '', keep = 14, home = os.homedir() } = {}) {
+function copyOffsite(made, { icloud = false, gdrive = false, copyTo = '', keep = 14, home = os.homedir() } = {}) {
   const results = [];
   const targets = [];
+  if (gdrive) {
+    const drive = googleDriveDir(home);
+    if (!drive) results.push({ where: 'Google Drive', ok: false, error: "Google Drive for desktop isn't installed or signed in on this Mac (get it from google.com/drive/download)" });
+    else targets.push(['Google Drive', path.join(drive, 'Roblox admin bot backups')]);
+  }
   if (icloud) {
     const cloud = iCloudDir(home);
     if (!fs.existsSync(cloud)) results.push({ where: 'iCloud Drive', ok: false, error: "iCloud Drive isn't switched on for this Mac (System Settings > your name > iCloud > iCloud Drive)" });
@@ -105,4 +124,48 @@ function restoreBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR, now =
   return safety;
 }
 
-module.exports = { backupNow, prune, listBackups, copyOffsite, iCloudDir, restoreBackup, BACKUP_DIR };
+/**
+ * v49: checks a backup could really be restored: every file can be read, every .json file is valid,
+ * and nothing in today's data folder is missing from it. Doesn't change anything.
+ * Returns { ok, name, files, bytes, bad: [file], missing: [file] }.
+ */
+function checkBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR } = {}) {
+  if (!/^[\w.-]+$/.test(String(name))) throw new Error('Bad backup name.');
+  const dir = path.join(backupDir, name);
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error('That backup no longer exists.');
+  const out = { ok: true, name, files: 0, bytes: 0, bad: [], missing: [] };
+  const inBackup = new Set();
+  for (const file of fs.readdirSync(dir)) {
+    const p = path.join(dir, file);
+    if (!fs.statSync(p).isFile()) continue;
+    inBackup.add(file);
+    out.files += 1;
+    try {
+      const text = fs.readFileSync(p, 'utf8');
+      out.bytes += Buffer.byteLength(text);
+      if (file.endsWith('.json') && text.trim()) JSON.parse(text);
+    } catch {
+      out.bad.push(file);
+    }
+  }
+  if (fs.existsSync(dataDir)) {
+    for (const file of fs.readdirSync(dataDir)) {
+      // files the bot makes while running (process ID, half-written saves) don't need to be in a backup
+      if (/\.(tmp|pid|lock)$/.test(file) || !file.endsWith('.json')) continue;
+      if (fs.statSync(path.join(dataDir, file)).isFile() && !inBackup.has(file)) out.missing.push(file);
+    }
+  }
+  out.ok = out.files > 0 && out.bad.length === 0;
+  return out;
+}
+
+/** One line about a check, for the dashboard and Discord. */
+function describeCheck(r) {
+  if (!r.ok && !r.files) return `The backup from ${r.name} is empty.`;
+  const size = r.bytes > 1e6 ? `${(r.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(r.bytes / 1e3))} KB`;
+  let text = r.ok ? `The backup from ${r.name} looks good: ${r.files} files (${size}) can all be read.` : `The backup from ${r.name} has ${r.bad.length} damaged file${r.bad.length === 1 ? '' : 's'}: ${r.bad.slice(0, 5).join(', ')}.`;
+  if (r.missing.length) text += ` It doesn't have ${r.missing.length} file${r.missing.length === 1 ? '' : 's'} that the bot has now (${r.missing.slice(0, 5).join(', ')}): those are newer than the backup, and would start empty if you restored it.`;
+  return text;
+}
+
+module.exports = { backupNow, prune, listBackups, copyOffsite, iCloudDir, googleDriveDir, restoreBackup, checkBackup, describeCheck, BACKUP_DIR };

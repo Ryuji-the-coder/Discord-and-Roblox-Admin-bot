@@ -331,7 +331,9 @@ async function scheduled(env, body, POST, reply) {
 
 async function stats(env, body, POST, reply) {
   const { owner } = require('../extras');
-  const sales = env.ctx.addons && env.ctx.addons.enabled('sales') ? owner.salesSummary(env.ctx) : null;
+  // Robux sales: the owner and admins only (the Staff accounts permission), as the add-on says
+  const money = Boolean(env.account && (env.account.owner || env.can(env.account, 'accounts')));
+  const sales = money && env.ctx.addons && env.ctx.addons.enabled('sales') ? owner.salesSummary(env.ctx) : null;
   const orders = await require('../more/live').ordersByDay(env.ctx).catch(() => null);
   return reply(200, { ...buildStats(env.ctx), sales, orders: orders && orders.days.some((d) => d.paid || d.done) ? orders : null });
 }
@@ -485,6 +487,8 @@ const HANDLERS = {
   ...require('../plus/routes'), // v35
   ...require('../dash/routes'), // v36 (dashboard only)
   ...require('../big/routes'), // v42
+  ...require('../team/routes'), // v43
+  ...require('./botLogRoutes'), // v46
 };
 
 module.exports = { handle, HANDLERS };

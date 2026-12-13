@@ -53,7 +53,73 @@ function cleanPrefs(p, old = DEFAULT_PREFS) {
   if ('starred' in p) x.starred = (Array.isArray(p.starred) ? p.starred : []).filter((s) => s && /^\d{1,15}$/.test(String(s.id)) && /^[A-Za-z0-9_]{3,20}$/.test(String(s.name))).slice(0, 30).map((s) => ({ id: Number(s.id), name: String(s.name) }));
   if ('seenVersion' in p) x.seenVersion = Math.max(0, Math.floor(Number(p.seenVersion) || 0));
   for (const k of ['contrast', 'easyFont', 'reduceMotion']) if (k in p) x[k] = p[k] === true;
+  if ('look' in p) x.look = cleanLook(p.look);
   return x;
+}
+
+/** v43 "Customise": every extra layout choice, checked so nothing odd gets saved. */
+const HEX = (v) => (/^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : '');
+const pick = (v, list, def) => (list.includes(v) ? v : def);
+const num = (v, min, max, def) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+};
+const idList = (v, max = 60) => (Array.isArray(v) ? v : []).map((x) => String(x)).filter((x) => /^[a-z0-9-]{1,60}$/.test(x)).slice(0, max);
+function cleanCss(css) {
+  return String(css || '')
+    .slice(0, 6000)
+    .replace(/<\/?\s*style/gi, '')
+    .replace(/@import[^;]*;?/gi, '')
+    .replace(/url\s*\([^)]*\)/gi, 'none')
+    .replace(/expression\s*\(/gi, '(')
+    .replace(/behavior\s*:/gi, 'x:')
+    .replace(/javascript:/gi, '');
+}
+function cleanLook(l) {
+  if (!l || typeof l !== 'object') return {};
+  const out = {
+    font: pick(l.font, ['system', 'rounded', 'serif', 'mono', 'readable'], 'system'),
+    radius: num(l.radius, 0, 24, 12),
+    gap: num(l.gap, 4, 32, 16),
+    shadow: l.shadow === true,
+    border: l.border !== false,
+    width: pick(l.width, ['full', 'wide', 'narrow'], 'full'),
+    columns: pick(String(l.columns), ['auto', '1', '2', '3'], 'auto'),
+    sideWidth: pick(l.sideWidth, ['narrow', 'normal', 'wide'], 'normal'),
+    sideRight: l.sideRight === true,
+    autoHideSide: l.autoHideSide === true,
+    bg: pick(l.bg, ['none', 'dots', 'grid', 'sunset', 'ocean', 'forest', 'candy', 'night'], 'none'),
+    bgColor: HEX(l.bgColor),
+    cardColor: HEX(l.cardColor),
+    textColor: HEX(l.textColor),
+    mutedColor: HEX(l.mutedColor),
+    sideColor: HEX(l.sideColor),
+    buttons: pick(l.buttons, ['rounded', 'pill', 'square'], 'rounded'),
+    bigButtons: l.bigButtons === true,
+    stripes: l.stripes === true,
+    headings: pick(l.headings, ['normal', 'caps', 'small'], 'normal'),
+    headerHide: (Array.isArray(l.headerHide) ? l.headerHide : []).filter((x) => ['search', 'bell', 'refresh', 'jump', 'title'].includes(x)),
+    clock: l.clock === true,
+    timeFormat: pick(String(l.timeFormat), ['24', '12'], '24'),
+    toastPos: pick(l.toastPos, ['bottom', 'top'], 'bottom'),
+    startPage: /^[a-z]{2,20}$/.test(String(l.startPage || '')) ? String(l.startPage) : '',
+    greeting: typeof l.greeting === 'string' ? l.greeting.trim().slice(0, 80) : '',
+    navLabels: {},
+    navIcons: {},
+    groupsCollapsed: (Array.isArray(l.groupsCollapsed) ? l.groupsCollapsed : []).map((x) => String(x).slice(0, 30)).slice(0, 12),
+    cards: {},
+    css: cleanCss(l.css),
+  };
+  for (const [k, v] of Object.entries(l.navLabels || {}).slice(0, 80)) if (/^[a-z]{2,20}$/.test(k) && typeof v === 'string' && v.trim()) out.navLabels[k] = v.trim().slice(0, 30);
+  const firstSymbol = (v) => {
+    try { return [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(v)][0].segment.slice(0, 16); } catch { return [...v].slice(0, 2).join(''); }
+  };
+  for (const [k, v] of Object.entries(l.navIcons || {}).slice(0, 80)) if (/^[a-z]{2,20}$/.test(k) && typeof v === 'string' && v.trim()) out.navIcons[k] = firstSymbol(v.trim());
+  for (const [page, c] of Object.entries(l.cards || {}).slice(0, 60)) {
+    if (!/^[a-z]{2,20}$/.test(page) || !c || typeof c !== 'object') continue;
+    out.cards[page] = { order: idList(c.order), hidden: idList(c.hidden), collapsed: idList(c.collapsed) };
+  }
+  return out;
 }
 
 class DashExtras {

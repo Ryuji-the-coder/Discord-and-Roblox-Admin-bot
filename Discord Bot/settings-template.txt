@@ -24,6 +24,11 @@ DISCORD_TOKEN=
 # Right-click your server's icon > Copy Server ID.
 DISCORD_SERVER_ID=
 
+# Optional: other Discord servers the bot also works in (for example a staff or HR server).
+# Paste each server's ID, separated by commas. They're switched on automatically, and you can
+# swap between servers with the server button at the top of the dashboard.
+EXTRA_SERVER_IDS=
+
 # <<< FILL IN (required)   START-HERE.md, Step 3C
 # The Roblox bot account's .ROBLOSECURITY cookie. One long line starting _|WARNING:
 ROBLOX_COOKIE=

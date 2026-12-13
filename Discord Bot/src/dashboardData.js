@@ -77,6 +77,9 @@ async function stats(ctx, client, startedAt) {
       discordPing: typeof ws === 'number' && ws >= 0 ? ws : null,
       uptimeSeconds: Math.floor((now - startedAt) / 1000),
       gameCommands: Boolean(ctx.cloud && ctx.cloud.configured),
+      // v49: how rank changes and join requests are done: 'key', 'cookie' (no key) or 'nokeyaccess'
+      groupRoute: !ctx.roblox || !ctx.roblox.apiKey ? 'cookie' : ctx.roblox.groupKey && ctx.roblox.groupKey.ok === false ? 'nokeyaccess' : 'key',
+      settingsPrivate: require('./features/secrets').status(require('./config').SETTINGS_PATH),
       logChannel: Boolean(ctx.config.logChannelId),
       announcementChannel: Boolean(ctx.config.announcementChannelId),
     },

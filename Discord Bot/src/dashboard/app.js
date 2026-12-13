@@ -44,13 +44,20 @@ async function api(path, body) {
   }
   if (res.status === 403 && data.need2fa && path !== '/api/overview') {
     $('need2faNote').hidden = false;
-    showPage('account');
+    // Only move to My account once: background refreshes must not keep jumping back to the top
+    // (on iPhone that stopped people scrolling down to set up two-step login).
+    if (currentPage !== 'account') showPage('account');
+    const quiet = new Error(data.error || 'Turn on two-step login first.');
+    quiet.quiet = true;
+    throw quiet;
   }
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
 }
 
 function toast(message, ok = true) {
+  // While two-step login still needs setting up, the note on My account already says so
+  if (!ok && /^Turn on two-step login first/.test(String(message)) && !$('need2faNote').hidden) return;
   const t = $('toast');
   t.textContent = message;
   t.className = `toast ${ok ? 'ok' : 'bad'}`;
@@ -227,11 +234,17 @@ function loader(buttonId, fn) {
 // ---------------------------------------------------------------- sections (sidebar)
 
 const PAGE_TITLES = {
+  search: 'Search',
+  botlog: 'Bot log',
   adminlog: 'Admin log',
   system: 'System',
   gametools: 'Game editors',
   cafe: 'Cafe',
   handbook: 'Handbook & feedback',
+  teamspace: 'Team space',
+  toolbox: 'Toolbox',
+  analytics: 'Analytics',
+  customise: 'Customise',
   hub: 'Staff hub',
   overview: 'Overview',
   players: 'Players',
@@ -274,6 +287,8 @@ let serverInfo = null;
 async function loadServerPicker() {
   if (!can('accounts')) {
     $('serverPick').hidden = true;
+    $('serverSwap').hidden = true;
+    document.body.classList.remove('in-extra-server');
     pickedServer = '';
     pickedServerName = '';
     return;
@@ -286,6 +301,35 @@ async function loadServerPicker() {
   $('serverSelect').value = pickedServer;
   const picked = on.find((x) => (x.main ? '' : x.id) === pickedServer);
   pickedServerName = on.length > 1 && picked ? picked.name : '';
+  drawServerSwap();
+}
+
+/** The server button at the top (v45): one tap swaps to the next switched-on server. */
+function drawServerSwap() {
+  const on = serverInfo ? serverInfo.servers.filter((x) => x.enabled) : [];
+  const btn = $('serverSwap');
+  btn.hidden = on.length < 2 || !can('accounts');
+  const cur = on.find((x) => (x.main ? '' : x.id) === pickedServer) || on[0];
+  document.body.classList.toggle('in-extra-server', Boolean(cur && !cur.main && !btn.hidden));
+  if (btn.hidden || !cur) return;
+  const next = on[(on.indexOf(cur) + 1) % on.length];
+  $('serverSwapName').textContent = cur.name;
+  // Short name for phones: "Main", or what's left after the main server's name ("My Group HR" -> "HR")
+  const mainName = (on.find((x) => x.main) || {}).name || '';
+  const rest = !cur.main && mainName && cur.name.toLowerCase().startsWith(mainName.toLowerCase()) ? cur.name.slice(mainName.length).replace(/^[\s\-:|·]+/, '') : '';
+  $('serverSwapShort').textContent = cur.main ? 'Main' : (rest || cur.name).slice(0, 12);
+  btn.title = `Showing ${cur.name}. Tap to switch to ${next.name}.`;
+  btn.setAttribute('aria-label', btn.title);
+}
+
+function swapServer() {
+  const on = serverInfo ? serverInfo.servers.filter((x) => x.enabled) : [];
+  if (on.length < 2) return;
+  const cur = on.find((x) => (x.main ? '' : x.id) === pickedServer) || on[0];
+  const next = on[(on.indexOf(cur) + 1) % on.length];
+  setPickedServer(next.main ? '' : next.id);
+  $('serverSelect').value = pickedServer;
+  toast(`Now showing ${next.name}. Add-ons, Discord, Announcements, Activity and Applications use this server.`);
 }
 
 function setPickedServer(id, reload = true) {
@@ -301,6 +345,7 @@ function setPickedServer(id, reload = true) {
   const on = serverInfo ? serverInfo.servers.filter((x) => x.enabled) : [];
   const picked = on.find((x) => (x.main ? '' : x.id) === pickedServer);
   pickedServerName = on.length > 1 && picked ? picked.name : '';
+  drawServerSwap();
   const current = (document.querySelector('.page:not([hidden])') || {}).dataset;
   if (current && current.page) showPage(current.page, { push: false });
 }
@@ -310,8 +355,11 @@ function pageAllowed(page) {
   return Boolean(btn) && !btn.hidden;
 }
 
+let currentPage = null;
 function showPage(page, { push = true } = {}) {
   if (!PAGE_TITLES[page] || !pageAllowed(page)) page = 'overview';
+  const changed = page !== currentPage;
+  currentPage = page;
   for (const s of document.querySelectorAll('.page')) s.hidden = s.dataset.page !== page;
   for (const b of document.querySelectorAll('#nav [data-page]')) b.classList.toggle('active', b.dataset.page === page);
   $('pageTitle').textContent = PAGE_TITLES[page];
@@ -319,7 +367,7 @@ function showPage(page, { push = true } = {}) {
   document.body.classList.remove('nav-open');
   $('scrim').hidden = true;
   if (push && location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
-  window.scrollTo(0, 0);
+  if (changed) window.scrollTo(0, 0);
   if (page === 'overview' && chartDays) drawChart(chartDays);
   syncTabbar(page);
   if (!loadedOnce.has(page)) {
@@ -332,6 +380,10 @@ function showPage(page, { push = true } = {}) {
   if (window.FEATURES) window.FEATURES.visit(page).catch((err) => toast(err.message, false));
   if (window.PERSONAL) window.PERSONAL.visit(page).catch((err) => toast(err.message, false));
   if (window.BIG) window.BIG.visit(page).catch((err) => toast(err.message, false));
+  if (window.TEAM) window.TEAM.visit(page).catch((err) => toast(err.message, false));
+  if (window.CUSTOM) window.CUSTOM.visit(page).catch((err) => toast(err.message, false));
+  if (window.SEARCH) window.SEARCH.visit(page);
+  if (window.BOTLOG) window.BOTLOG.visit(page);
 }
 
 const EVERY_VISIT = { adminlog: () => Promise.all([loadAdminLog(), loadOwnerTools().catch(() => {})]), addons: () => loadAddons(), activity: () => loadStaffActivity(), apps: () => loadApps() };
@@ -423,6 +475,42 @@ function applyPermissions() {
 
 // ---------------------------------------------------------------- staff accounts
 
+let accountRules = {};
+let rulesWired = false;
+function wireRules() {
+  if (rulesWired) return;
+  rulesWired = true;
+  $('welcomeAll').addEventListener('click', async () => {
+    if (!window.confirm('Show the "Make it yours" welcome setup to every staff account the next time they open the dashboard?')) return;
+    try {
+      const r = await api('/api/accounts', { op: 'welcomeall' });
+      toast(r.message, true);
+    } catch (err) { toast(err.message, false); }
+  });
+  $('ruleShowDiscord').addEventListener('change', async () => {
+    const box = $('ruleShowDiscord');
+    try {
+      const r = await api('/api/accounts', { op: 'rules', discordFollowsTicks: $('ruleDiscordTicks').checked, showDiscordCommands: box.checked });
+      toast(r.message, true);
+      loadAccounts();
+    } catch (err) {
+      box.checked = !box.checked;
+      toast(err.message, false);
+    }
+  });
+  $('ruleDiscordTicks').addEventListener('change', async () => {
+    const box = $('ruleDiscordTicks');
+    try {
+      const r = await api('/api/accounts', { op: 'rules', discordFollowsTicks: box.checked, showDiscordCommands: box.checked && $('ruleShowDiscord').checked });
+      toast(r.message, true);
+      loadAccounts();
+    } catch (err) {
+      box.checked = !box.checked;
+      toast(err.message, false);
+    }
+  });
+}
+
 function accessEditor(a, close) {
   const box = el('div', '', 'access-editor');
   const onRow = el('label', '', 'switch-row');
@@ -488,6 +576,80 @@ function accessEditor(a, close) {
     robloxRow.append(drop);
   }
   box.append(robloxRow);
+  // v48: short menu (pages shown in their menu; their permissions don't change)
+  if (!a.owner) {
+    const m = el('details', '', 'short-menu');
+    m.append(el('summary', a.menu ? `Short menu: ${a.menu.length} pages` : 'Short menu: off (they see every page they can use)'));
+    m.append(el('p', 'Pick the pages their menu shows. Overview, Search, My account, Customise and Help are always there, and they can still tap "Show all pages". This doesn\'t change what they\'re allowed to do.', 'muted small'));
+    const grid = el('div', '', 'menu-grid');
+    const boxes = [];
+    for (const b of document.querySelectorAll('#nav button[data-page]')) {
+      const page = b.dataset.page;
+      if (['overview', 'search', 'account', 'help', 'customise'].includes(page)) continue;
+      const name = b.dataset.origLabel || [...b.childNodes].filter((n) => !(n.classList && (n.classList.contains('ico') || n.classList.contains('nav-badge')))).map((n) => n.textContent).join('').trim();
+      const lab = el('label', '', 'switch-row small');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = page;
+      cb.checked = Boolean(a.menu && a.menu.includes(page));
+      boxes.push(cb);
+      lab.append(cb, document.createTextNode(` ${name}`));
+      grid.append(lab);
+    }
+    m.append(grid);
+    const mb = el('div', '', 'buttons');
+    const mSave = el('button', 'Save short menu', 'primary');
+    mSave.type = 'button';
+    mSave.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/accounts', { op: 'menu', name: a.name, pages: boxes.filter((x) => x.checked).map((x) => x.value) });
+        toast(r.message, true);
+        loadAccounts();
+      } catch (err) { toast(err.message, false); }
+    });
+    mb.append(mSave);
+    if (a.menu) {
+      const mOff = el('button', 'Full menu again');
+      mOff.type = 'button';
+      mOff.addEventListener('click', async () => {
+        try {
+          const r = await api('/api/accounts', { op: 'menu', name: a.name, pages: null });
+          toast(r.message, true);
+          loadAccounts();
+        } catch (err) { toast(err.message, false); }
+      });
+      mb.append(mOff);
+    }
+    m.append(mb);
+    box.append(m);
+  }
+  // v48: their Discord account (for "Discord commands follow these tick-boxes")
+  if (!a.owner) {
+    const dRow = el('div', '', 'discord-row small');
+    const dText = a.discordVia === 'set' ? `Discord: linked (user ID ${a.discordLinked})` : a.discordVia === 'roblox' ? `Discord: linked through their Roblox account (user ID ${a.discordLinked})` : 'Discord: not linked.';
+    dRow.append(el('span', `${dText} `));
+    const dIn = document.createElement('input');
+    dIn.className = 'acc-discord';
+    dIn.inputMode = 'numeric';
+    dIn.maxLength = 20;
+    dIn.placeholder = 'Discord user ID';
+    dIn.setAttribute('aria-label', `Discord user ID for ${a.name}`);
+    dIn.value = a.discordVia === 'set' ? a.discordLinked : '';
+    const dSave = el('button', a.discordVia === 'set' ? 'Change' : 'Link');
+    dSave.type = 'button';
+    dSave.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/accounts', { op: 'discordid', name: a.name, discordId: dIn.value.trim() });
+        toast(r.message, true);
+        loadAccounts();
+      } catch (err) {
+        toast(err.message, false);
+      }
+    });
+    dRow.append(dIn, dSave);
+    dRow.append(el('span', ' In Discord: right-click them > Copy User ID. Leave it empty and press the button to remove it.', 'muted'));
+    box.append(dRow);
+  }
   if (!a.owner) {
     const voRow = el('label', '', 'switch-row small');
     const voBox = el('input');
@@ -589,7 +751,15 @@ function accessEditor(a, close) {
 const PRESET_NAMES = { full: 'Full access', moderator: 'Moderator', helper: 'Helper', none: 'Lookups only', custom: 'Custom' };
 
 async function loadAccounts() {
-  const { accounts, invites, inviteBase, inviteBaseIsLocal, inviteBaseFromSettings } = await api('/api/accounts');
+  const { accounts, invites, inviteBase, inviteBaseIsLocal, inviteBaseFromSettings, rules } = await api('/api/accounts');
+  wireRules();
+  $('rulesBox').hidden = !(me && me.owner && rules);
+  if (rules) {
+    $('ruleDiscordTicks').checked = rules.discordFollowsTicks === true;
+    $('ruleShowDiscord').checked = rules.showDiscordCommands === true;
+    $('ruleShowDiscord').disabled = rules.discordFollowsTicks !== true;
+  }
+  accountRules = rules || {};
   const note = $('inviteBaseNote');
   note.textContent = inviteBaseIsLocal
     ? `Invite links will use ${inviteBase}, which only works on the bot's computer. Set DASHBOARD_URL in settings.txt (or DASHBOARD_ON_NETWORK=yes) so links work on other devices.`
@@ -626,6 +796,10 @@ async function loadAccounts() {
     left.append(document.createTextNode(` ${a.owner ? 'settings.txt login · always full access' : `${accessSummary(a)}${a.createdBy ? ` · added by ${a.createdBy}` : ''}`}${a.roblox ? ` · Roblox: ${a.roblox.name}` : ''}${a.discordId ? ` · Discord ID ${a.discordId}` : ''}`));
     if (a.require2fa && !a.twoStep && !a.owner) left.append(el('span', ' · 🔐 must set up two-step login', 'muted'));
     if (a.viewOnly) left.append(el('span', ' · 👁 view only', 'muted'));
+    if (a.locked) {
+      li.classList.add('locked');
+      left.append(el('span', ` · 🔒 Locked after too many wrong passwords${a.lockedAt ? ` (${when(a.lockedAt)})` : ''}${me && me.owner ? '' : '. Only the owner can unlock it.'}`, 'warn-text acc-locked'));
+    }
     if (a.mustChange) {
       const gone = a.tempUntil && a.tempUntil < Date.now();
       left.append(el('span', gone ? ' · ⌛ temporary password ran out (send new login details)' : ` · ⏳ hasn't chosen a password yet (temporary one works until ${new Date(a.tempUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})`, gone ? 'warn-text' : 'muted'));
@@ -643,6 +817,11 @@ async function loadAccounts() {
         right.append(b);
         return b;
       };
+      if (a.locked && me && me.owner) {
+        mk('🔓 Unlock', 'primary acc-unlock', () => {
+          if (window.confirm(`Unlock ${a.name}? They can log in again with their password.`)) accountOp({ op: 'unlock', name: a.name });
+        });
+      }
       let editor = null;
       const editBtn = mk('Edit access', 'primary', () => {
         if (editor) {
@@ -913,7 +1092,14 @@ async function loadOwnerTools() {
   $('healthNote').textContent = o.hasBase ? 'It answers "ok" while Discord and Roblox are both working, and an error if not. Keep it private.' : 'Set DASHBOARD_URL in settings.txt (your .ts.net address) to get the full address, and keep Tailscale Funnel on.';
   fillList($('backupList'), o.backups.slice(0, 10), (name) => {
     const li = el('li', '');
-    li.append(el('span', name, 'list-text'), ownerButton('Restore', async () => {
+    li.append(el('span', name, 'list-text'), ownerButton('Check', async () => {
+      try {
+        const r = await api('/api/owner', { op: 'checkbackup', name });
+        toast(r.message, r.good);
+      } catch (err) {
+        toast(err.message, false);
+      }
+    }), ownerButton('Restore', async () => {
       if (!window.confirm(`Put everything back to the backup from ${name}? Anything changed since then is undone (a safety copy of today's data is kept). The bot restarts.`)) return;
       try {
         const r = await api('/api/owner', { op: 'restore', name });
@@ -1197,6 +1383,8 @@ async function loadStats() {
     [h.discord, h.discord ? `Discord: connected${typeof h.discordPing === 'number' ? ` (${h.discordPing} ms)` : ''}` : 'Discord: not connected'],
     [Boolean(overviewData && overviewData.bot), overviewData && overviewData.bot ? `Roblox: logged in as @${overviewData.bot.name}` : 'Roblox: not reachable'],
     [h.gameCommands, h.gameCommands ? 'Game features: on (API key set)' : 'Game features: off (no ROBLOX_API_KEY)'],
+    [h.groupRoute === 'key', h.groupRoute === 'key' ? 'Rank changes and join requests: API key (doesn\'t expire)' : h.groupRoute === 'nokeyaccess' ? 'Rank changes and join requests: cookie (give the API key group access, START-HERE Step 35)' : 'Rank changes and join requests: cookie'],
+    [h.settingsPrivate !== 'shared', h.settingsPrivate === 'shared' ? 'settings.txt: other accounts on this computer can read it (START-HERE Step 35)' : h.settingsPrivate === 'private' ? 'settings.txt: only the bot can read it' : 'settings.txt: check its permissions (START-HERE Step 35)'],
     [h.logChannel, h.logChannel ? 'Log channel: set' : 'Log channel: not set (LOG_CHANNEL_ID)'],
     [h.announcementChannel, h.announcementChannel ? 'Announcements channel: set' : 'Announcements channel: not set'],
     [true, `Running for ${duration(h.uptimeSeconds)}`],
@@ -1234,6 +1422,7 @@ async function loadOverview() {
   PRESETS = o.presets || {};
   ACTION_PERM = o.actionPermission || {};
   applyPermissions();
+  if (window.WELCOME) window.WELCOME.start(Boolean(o.need2fa)); // v48: short menu and "Make it yours"
   loadServerPicker().catch(() => {}); // doesn't hold up the rest of the page
   const summary = me ? (me.owner ? 'Owner · full access' : accessSummary({ ...me, enabled: true })) : '';
   $('meLine').textContent = me ? `Logged in as ${me.name} · ${summary}` : '';
@@ -1293,7 +1482,7 @@ async function loadOverview() {
   // Two-step login required (Dashboard security add-on) but not on yet: only My account works.
   if (o.need2fa) {
     $('need2faNote').hidden = false;
-    showPage('account', { push: false });
+    if (currentPage !== 'account') showPage('account', { push: false });
     return;
   }
   $('need2faNote').hidden = true;
@@ -1765,6 +1954,7 @@ const RUN_BUTTONS = {
   highlights: 'Post highlights now',
   backups: 'Back up now',
   health: 'Check now',
+  gamewatch: 'Check now',
   joinscreen: 'Check join requests now',
 };
 
@@ -1781,7 +1971,7 @@ async function drawServersCard() {
   const rows = d.servers.map((x) => {
     const li = el('li');
     const text = el('span', '', 'list-text');
-    text.append(el('strong', x.name), document.createTextNode(`${x.members ? ` · ${x.members} members` : ''}${x.main ? ' · main server (settings.txt)' : ''}`));
+    text.append(el('strong', x.name), document.createTextNode(`${x.members ? ` · ${x.members} members` : ''}${x.main ? ' · main server (settings.txt)' : ''}${x.fromSettings ? ' · always on (EXTRA_SERVER_IDS in settings.txt)' : ''}`));
     li.append(text);
     if (!x.main) {
       const sw = el('label', '', 'switch');
@@ -1789,6 +1979,7 @@ async function drawServersCard() {
       box.type = 'checkbox';
       box.checked = x.enabled;
       box.setAttribute('aria-label', `Use the bot in ${x.name}`);
+      if (x.fromSettings) box.disabled = true;
       sw.append(box, el('span', x.enabled ? 'On' : 'Off'));
       box.addEventListener('change', async () => {
         box.disabled = true;
@@ -1801,7 +1992,7 @@ async function drawServersCard() {
           box.checked = !box.checked;
           toast(err.message, false);
         } finally {
-          box.disabled = false;
+          box.disabled = Boolean(x.fromSettings);
         }
       });
       li.append(sw);
@@ -1830,6 +2021,7 @@ function drawServerSettings(info) {
     { key: 'logChannelId', type: 'channel', label: main ? 'Log channel' : 'Log channel (empty = your main server\'s log channel)' },
     { key: 'announcementChannelId', type: 'channel', label: main ? 'Announcement channel (/announce, shifts and training)' : 'Announcement channel (for /announce)' },
   ];
+  if (!main) fields.push({ key: 'copyAllLogs', type: 'toggle', label: 'Copy every log from all your servers into this log channel', help: 'Bans, kicks, ranks, shift and training claims, game actions and more from your main server are copied here too (marked with which server they came from). Pick a log channel above for this to work.' });
   if (main) {
     fields.push(
       { key: 'sessionReminderChannelId', type: 'channel', label: 'Session reminder channel (pings 20 minutes before; optional)' },
@@ -1838,6 +2030,8 @@ function drawServerSettings(info) {
     );
   }
   $('serverSettingsForm').replaceChildren(...fields.map((f) => addonField(f, s[f.key], info)));
+  const noRoles = !main && !(s.modRoleIds || []).length && !(s.rankingRoleIds || []).length && !(s.hostRoleIds || []).length;
+  if (noRoles) $('serverSettingsForm').prepend(el('p', `⚠️ No roles ticked yet, so in ${info.server.name} only people with Administrator can use the bot's staff commands. Tick your staff roles below, then press Save.`, 'warn-text server-noroles'));
   $('sharedNote').textContent = info.shared.length ? `Shared with your main server, so set there: ${info.shared.join(', ')}.` : '';
 }
 
@@ -2911,7 +3105,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (r.backupLeft !== null && r.backupLeft !== undefined) toast(`You used a backup code. ${r.backupLeft} left: make new ones in My account.`, r.backupLeft > 2);
     } catch (err) {
       $('loginError').textContent = err.message;
-      if (/Log in again/.test(err.message)) resetLoginStep();
+      if (/Log in again|account is locked/.test(err.message)) resetLoginStep();
     } finally {
       $('loginButton').disabled = false;
     }
@@ -3005,6 +3199,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   $('serverSelect').addEventListener('change', () => setPickedServer($('serverSelect').value));
+  $('serverSwap').addEventListener('click', swapServer);
   $('serverSettingsReset').addEventListener('click', async () => {
     if (!confirm('Go back to the roles and channels in settings.txt for this server?')) return;
     try {

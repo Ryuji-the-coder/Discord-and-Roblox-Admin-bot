@@ -49,7 +49,14 @@ async function post(client, channelId, payload) {
   if (!channelId || !client || !client.channels) return null;
   const ch = await client.channels.fetch(String(channelId)).catch(() => null);
   if (!ch || typeof ch.send !== 'function') return null;
-  return ch.send({ allowedMentions: { parse: [] }, ...payload }).catch(() => null);
+  const msg = await ch.send({ allowedMentions: { parse: [] }, ...payload }).catch(() => null);
+  // v46: posts into a log channel also go to the dashboard's Bot log (and any "every log" channel)
+  try {
+    await require('../features/botLog').afterPost(channelId, payload);
+  } catch {
+    // never stops the post
+  }
+  return msg;
 }
 
 /** Edits a message we posted earlier. */

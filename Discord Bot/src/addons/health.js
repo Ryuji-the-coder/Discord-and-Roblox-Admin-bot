@@ -12,12 +12,13 @@ const { COLORS } = require('../util');
 const FIXES = {
   cookie: 'Log in to the bot account in a private browser window, copy a fresh .ROBLOSECURITY cookie into ROBLOX_COOKIE in settings.txt, and restart the bot.',
   apikey: 'Open Creator Hub > Open Cloud > API Keys, check the key is still active and still has all your games, then restart the bot. If it was deleted, make a new one and paste it into ROBLOX_API_KEY.',
+  groupkey: 'Open Creator Hub > Open Cloud > API Keys, edit the key and check the "groups" access for your group is still there with read and write ticked. Until then, rank changes and join requests use the cookie.',
 };
-const NAMES = { cookie: 'Roblox login (cookie)', apikey: 'Roblox API key' };
+const NAMES = { cookie: 'Roblox login (cookie)', apikey: 'Roblox API key', groupkey: 'Roblox API key (group access)' };
 
 /** Checks both. Returns { cookie: true|false, apikey: true|false|null } (null = not set up). */
 async function runChecks(ctx) {
-  const out = { cookie: null, apikey: null, errors: {}, rawErrors: {} };
+  const out = { cookie: null, apikey: null, groupkey: null, errors: {}, rawErrors: {} };
   try {
     await ctx.roblox.getSelf({ fresh: true });
     out.cookie = true;
@@ -35,6 +36,11 @@ async function runChecks(ctx) {
       out.errors.apikey = err.message;
       out.rawErrors.apikey = err;
     }
+  }
+  // v49: the key's group access (rank changes and join requests). null = no key.
+  if (ctx.roblox && typeof ctx.roblox.checkGroupKey === 'function') {
+    out.groupkey = await ctx.roblox.checkGroupKey().catch(() => null);
+    if (out.groupkey === false) out.errors.groupkey = (ctx.roblox.groupKey && ctx.roblox.groupKey.error) || 'The key was refused.';
   }
   return out;
 }
@@ -59,10 +65,12 @@ async function checkHealth(ctx, client, now = Date.now()) {
   const result = await runChecks(ctx);
   const before = ctx.addonState.get('health', {}) || {};
   const track = { ...(before.track || {}) };
-  const shown = { cookie: before.cookie, apikey: before.apikey };
+  const shown = { cookie: before.cookie, apikey: before.apikey, groupkey: before.groupkey };
   const alerts = [];
-  for (const key of ['cookie', 'apikey']) {
+  for (const key of ['cookie', 'apikey', 'groupkey']) {
     if (result[key] === null) continue;
+    // Group access is optional: only warn if it worked before and then stopped
+    if (key === 'groupkey' && !result[key] && before.groupkey !== true && !(track.groupkey && track.groupkey.alerted)) { shown.groupkey = false; continue; }
     // older saves only had true/false; false meant we'd already alerted
     const t = { ...(track[key] || (before[key] === false ? { alerted: 'broken' } : {})) };
     if (result[key]) {
@@ -88,7 +96,7 @@ async function checkHealth(ctx, client, now = Date.now()) {
     }
     track[key] = t;
   }
-  ctx.addonState.set('health', { cookie: shown.cookie === undefined ? result.cookie : shown.cookie, apikey: shown.apikey === undefined ? result.apikey : shown.apikey, at: now, track });
+  ctx.addonState.set('health', { cookie: shown.cookie === undefined ? result.cookie : shown.cookie, apikey: shown.apikey === undefined ? result.apikey : shown.apikey, groupkey: shown.groupkey === undefined ? result.groupkey : shown.groupkey, at: now, track });
   const posted = new Set();
   for (const a of alerts) {
     if (a.kind === 'outage') {
@@ -117,9 +125,22 @@ async function checkHealth(ctx, client, now = Date.now()) {
     const e = new EmbedBuilder().setColor(color).setTitle(title).setDescription(text.slice(0, 4000)).setTimestamp(now);
     if (ctx.config.logChannelId && client) {
       const ch = await client.channels.fetch(ctx.config.logChannelId).catch(() => null);
-      if (ch && typeof ch.send === 'function') await ch.send({ embeds: [e] }).catch(() => {});
+      if (ch && typeof ch.send === 'function') {
+        const sent = await ch.send({ embeds: [e] }).catch(() => null);
+        // v49: also in the Bot log, and copied to any "copy every log" channel (like the HR server)
+        if (sent) await require('../features/botLog').afterPost(ctx.config.logChannelId, { embeds: [e] }).catch(() => {});
+      }
     }
-    const ids = String(ctx.addons.settings('health').dmIds || '').split(',').map((x) => x.trim()).filter((x) => /^\d{15,25}$/.test(x));
+    const hs = ctx.addons.settings('health') || {};
+    const ids = String(hs.dmIds || '').split(',').map((x) => x.trim()).filter((x) => /^\d{15,25}$/.test(x));
+    const root = ctx.rootCtx || ctx;
+    if (hs.dmOwner !== false && typeof root.ownerDiscordId === 'function') {
+      const owner = root.ownerDiscordId();
+      if (owner && !ids.includes(String(owner))) ids.push(String(owner));
+    }
+    if (root.push && typeof root.push.notify === 'function' && root.dashUsers) {
+      root.push.notify('logins', { title: e.data.title.replace(/^[^A-Za-z]+/, ''), body: a.ok ? 'Working again.' : 'Open System on the dashboard to see how to fix it.', url: '/#system' }, { only: root.dashUsers.ownerName, allowed: () => true }).catch(() => {});
+    }
     for (const id of ids) {
       const user = client && client.users ? await client.users.fetch(id).catch(() => null) : null;
       if (user) await user.send({ embeds: [e] }).catch(() => {});

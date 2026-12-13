@@ -137,8 +137,11 @@ async function main() {
   }
   for (const warning of config.warnings) console.warn(`Note: ${warning}`);
   claimSingleInstance();
+  // v49: settings.txt and the data folder: readable by this account only
+  const secrets = require('./features/secrets').protect();
+  if (secrets.settings === 'shared') console.warn("Note: settings.txt can be read by other accounts on this computer, and the bot couldn't change that. See START-HERE.md, Step 35.");
 
-  const roblox = new RobloxClient({ cookie: config.cookie, groupId: config.groupId });
+  const roblox = new RobloxClient({ cookie: config.cookie, groupId: config.groupId, apiKey: config.apiKey });
   await checkRobloxLogin(roblox, config);
 
   // Game commands: check the API key early so problems show up here, not in the middle of a ban.
@@ -192,7 +195,7 @@ async function main() {
   const visibleCommands = (guildId) => commands.filter((c) => !c.addon || require('./handler').addonOn(require('./servers').scopeCtx(ctx, guildId), c.addon));
   async function registerCommands(guild) {
     const list = visibleCommands(guild.id);
-    await guild.commands.set(list.map((c) => c.data.toJSON()));
+    await guild.commands.set(list.map((c) => require('./features/accessRules').commandJson(ctx, c)));
     const main = guild.id === config.serverId;
     console.log(`Discord: ${list.size} slash commands are ready in "${guild.name}".${main ? ' The bot is running. Leave this window open.' : ''}`);
     return list.size;
@@ -226,9 +229,28 @@ async function main() {
     }
   }
 
+  /** Servers listed in EXTRA_SERVER_IDS are always switched on (v45). */
+  function switchOnExtraServers(c) {
+    for (const id of config.extraServerIds || []) {
+      const g = c.guilds.cache.get(id);
+      if (!g) {
+        const invite = c.generateInvite({ scopes: [OAuth2Scopes.Bot, OAuth2Scopes.ApplicationsCommands], permissions: BOT_PERMISSIONS, guild: id, disableGuildSelect: true });
+        console.log(`\nThe bot isn't in the server ${id} (EXTRA_SERVER_IDS) yet. To add it, open this link and press Authorise:\n  ${invite}\n`);
+        continue;
+      }
+      if (!ctx.servers.isEnabled(id)) {
+        ctx.servers.setEnabled(id, true, g.name);
+        console.log(`"${g.name}" is in EXTRA_SERVER_IDS, so it's switched on.`);
+      } else if (ctx.servers.get(id).name !== g.name) {
+        ctx.servers.setEnabled(id, true, g.name);
+      }
+    }
+  }
+
   const wire = (cl) => {
   cl.once(Events.ClientReady, async (c) => {
     console.log(`Discord: logged in as ${c.user.tag}`);
+    require('./features/botLog').install(ctx, c); // v46: dashboard Bot log + copies to an "every log" channel
     checkTempBans();
     startDashboard(ctx, c);
     startAddons(ctx, c);
@@ -280,6 +302,7 @@ async function main() {
       return;
     }
     await registerCommands(guild).catch((err) => console.error(`Couldn't set up the slash commands: ${err.message}`));
+    switchOnExtraServers(c);
     for (const id of ourServerIds(ctx)) {
       const other = id !== config.serverId ? c.guilds.cache.get(id) : null;
       if (other) await registerCommands(other).catch((err) => console.error(`Couldn't set up the slash commands in "${other.name}": ${err.message}`));
@@ -287,6 +310,10 @@ async function main() {
   });
 
   cl.on(Events.GuildCreate, async (guild) => {
+    if ((config.extraServerIds || []).includes(guild.id) && !ctx.servers.isEnabled(guild.id)) {
+      ctx.servers.setEnabled(guild.id, true, guild.name);
+      console.log(`"${guild.name}" is in EXTRA_SERVER_IDS, so it's switched on.`);
+    }
     if (!isOurServer(ctx, guild.id)) {
       console.log(`Note: the bot was added to another server ("${guild.name}"). To use it there, switch it on in the dashboard (Add-ons > Discord servers).`);
       return;

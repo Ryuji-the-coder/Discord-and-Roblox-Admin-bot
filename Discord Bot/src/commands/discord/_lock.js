@@ -23,7 +23,7 @@ module.exports = {
     await interaction.deferReply();
     await channel.permissionOverwrites.edit(interaction.guild.roles.everyone, { SendMessages: false }, { reason: auditReason(interaction, reason) });
     await interaction.editReply({
-      embeds: [embed(COLORS.warn, '🔒 Channel locked', `Members can't send messages here until a moderator runs /unlock.\n**Reason:** ${safeText(reason, 300)}`)],
+      embeds: [embed(COLORS.warn, '🔒 Channel locked', `Members can't send messages here until a moderator runs /channel unlock.\n**Reason:** ${safeText(reason, 300)}`)],
     });
     await sendLog(ctx, interaction, { action: 'Discord: channel locked', target: `<#${channel.id}>`, reason, color: COLORS.warn });
   },

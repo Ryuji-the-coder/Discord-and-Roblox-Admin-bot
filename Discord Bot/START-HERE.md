@@ -644,7 +644,7 @@ Again, dashboard only. Nothing to switch on.
 * **Sign-ins** (bottom of the **Admin log** page):
   * **Signed in now** lists each account's devices, with a **Sign out** button.
   * **History** shows who signed in or out, when, the device, whether it was a new device, whether two-step was used, and failed attempts (wrong password, wrong code, switched off). You can filter it by account, type and date. It's kept for 90 days.
-  * **IP addresses are no longer kept anywhere.** Old ones were removed from the Admin log when you updated.
+  * **IP addresses** (since v44): each sign-in, failed attempt and sign-out shows the IP address it came from. Only the owner sees them, and they're deleted with the rest of the history after 90 days.
 * **My account** > **Owner tools**:
   * **Who has seen the team notice.**
   * **Login page message.**
@@ -821,6 +821,292 @@ Pick the channel, fill in the title and text (and colour, pictures, footer, extr
 * **New: QuizEditor.rbxmx** (Quiz Centre, inside QuizServer: see above).
 * **Updated:** GameModeration (reports script versions), PointsAndRanks (dashboard Rank Shop, taking points, seasons), CafeExtras (dashboard menu). AdminPanel, ModCall, BoosterPerks and GroupOnly only got a version tag, so updating them is optional.
 
+## Step 28: Customise, Team space, Toolbox and Analytics (v43)
+
+**Fixed:** on iPhone, a brand-new account that has to set up two-step login could not scroll down to the code box. It can now.
+
+### Customise (everyone, only changes your own view)
+
+Click **Customise** in the menu (near My account).
+
+* **Ready-made looks:** tap one to try it.
+* **Colours:** background, cards, side menu, text and faint text. **Normal** puts one back. **Background pattern:** dots, grid, glows or a night sky.
+* **Shapes and spacing:** rounded corners, space between cards, shadows, borders, button shape, bigger buttons.
+* **Text:** font, card title style, striped lists, and a home page greeting (`{hello}, {name}!`).
+* **Layout:** page width, cards side by side, side menu width, side menu on the right, a hidden side menu that slides out, and which page opens when you log in.
+* **✎ Arrange cards on every page:** on each card, ↑ ↓ move it, ⤒ moves it to the top, ▁ folds it, 👁 hides it. Tick **Show hidden cards** to get one back. Press **Done**.
+* **Top bar:** hide parts of it, show a clock (12 or 24 hour), and choose where messages pop up.
+* **Menu names and icons:** rename any page and give it your own emoji. Tap a group name in the menu (like ROBLOX) to fold it.
+* **Share your layout:** **Copy my layout code** and send it. The other person pastes it and taps **Use this code**.
+* **Your own CSS** (advanced).
+* Changes show straight away. Press **Save** to keep them, **Undo changes** to go back, or **Reset everything**.
+
+### Team space (everyone)
+
+Click **Team space** (under Staff tools). Pick a section at the top, then a list.
+
+* **Board:** Noticeboard (admins post, everyone sees, with read receipts), Countdowns, Staff polls, Ideas board (with votes), Awards.
+* **Records:** Incident reports and Requests to admins (private: only you and admins see them), Shift handover, Meeting notes, Interview notes (admins only), Dashboard problems (for the owner).
+* **Library:** Training resources, Glossary, Staff FAQ, Logos and pictures, Game update log, Planned maintenance.
+* **Planner:** Post planner, Event plans, Staff availability (one entry each).
+* **Money:** Robux ledger (admins only, with totals) and Prize payouts.
+
+Fill in the form on the left, then press **Add**. Admins can change the status of reports and requests. Every list has **Download (CSV)**. The menu shows a red number for unread notices (and, for admins, things waiting), and the home page shows a short summary.
+
+### Toolbox (everyone)
+
+Click **Toolbox** (under Staff tools): Discord time stamps, Discord message preview with the 2,000-character limit, colour codes, random picker and team maker, coin and dice, time zones, QR code maker, points calculator, Robux calculator, Roblox username to ID, giveaway codes, days between dates, a stopwatch and a timer.
+
+### Analytics (admins)
+
+Click **Analytics** (under Admin): actions and logins per day, failed logins, most common actions, most active staff, most common reasons and when the dashboard is busiest.
+For **group and Discord member growth**, go to **Add-ons** > **Player count history** and switch it **on**. It notes the member counts once a day.
+
+## Step 29: Search, account lock and IP addresses (v44)
+
+### Search (everyone)
+
+Click **Search** at the top of the menu (or press **Ctrl+K**, or tap **⌕** at the top, on any page).
+
+1. Type what you're looking for, for example `two-step`, `ban`, `colours`, a player's name or a case number.
+2. Results show straight away, grouped: **Players**, **Pages**, **Settings, buttons and help**, then saved things (cases, appeals, bug reports, tickets, Team space, handbook, staff accounts, your notes).
+3. Tap a result. For a setting or button, the dashboard opens that page and flashes it yellow so you can see it.
+4. The chips under the box (**Pages & settings**, **Players**, **Cases & reports**, **Team & staff**, **My things**) narrow it down.
+
+Everyone only sees what their account is allowed to see.
+
+### Account lock (staff accounts)
+
+* If someone types the wrong password **5 times in a row** for a staff account, that account is **locked**. Wrong two-step codes count too.
+* While it's locked, even the right password won't work. The login page says: *"This account is locked after too many wrong passwords. Ask <owner name> (the owner) to unlock it."* (with your DASHBOARD_USERNAME)
+* A right password before the 5th try starts the count again.
+* **Your owner login (the one in settings.txt) is never locked.** It still has the 10-minute wait after 5 wrong passwords.
+
+**To unlock an account (owner only):**
+
+1. You get a notification (🔔 at the top: **Locked staff accounts**).
+2. Click it, or go to **Staff accounts**. The locked account has **🔒 Locked**.
+3. Press **🔓 Unlock**, then **OK**.
+4. If they've forgotten their password, press **Send new login details** as well. (When you do this, it also unlocks the account.)
+
+Admins can see that an account is locked, but only you can unlock it.
+
+### IP addresses (owner only)
+
+**Admin log** > **Sign-ins** (at the bottom) has an **IP address** column again, for every sign-in, failed attempt and sign-out. **Signed in now** shows it too. On Tailscale, these are the `100.x.x.x` addresses of each device. Like the rest of the sign-in history, they're deleted after 90 days.
+
+## Step 30: Using the bot in two Discord servers (v45)
+
+The bot can work in your main server **and** a second server (for example an HR server), with its slash commands in both.
+
+### 1. Add your second server's ID
+
+1. In Discord, right-click the second server's icon > **Copy Server ID**. (Turn on Developer Mode first if you don't see it: User Settings > Advanced > Developer Mode.)
+2. On the dashboard, go to **System** > **Settings**.
+3. Find **EXTRA_SERVER_IDS** (just under DISCORD_SERVER_ID). Paste the ID. For more than one server, separate them with commas.
+4. Leave **Restart the bot after saving** ticked, type your password and press **Save settings**.
+
+(Or open settings.txt on the bot computer and add the line `EXTRA_SERVER_IDS=` followed by the ID, under `DISCORD_SERVER_ID=`, then restart the bot.)
+
+If the bot isn't in that server yet, the bot's window shows a link. Open it, pick nothing (it's already chosen) and press **Authorise**. The server switches on by itself as soon as the bot joins.
+
+### 2. Choose who can use the bot there (do this once)
+
+1. Press the **⇄ server button** at the top of the dashboard so it shows your second server. The top bar turns **purple** so you always know which server you're on.
+2. Go to **Add-ons**. At the top is **Roles and channels for (your second server)**.
+3. Tick the **Moderator**, **Ranking** and **Host** roles from that server, choose a **Log channel** and **Announcement channel** if you want, and press **Save roles and channels**.
+
+Until you do this, only people with **Administrator** in that server can use the bot's staff commands there.
+
+### 3. Switching between servers
+
+* **On the dashboard:** tap the **⇄** button at the top. It swaps to the next server, and the choice is remembered. On a phone it shows a short name (**Main** / **HR**). The side menu also has a **Discord server** list.
+* The server you pick is used by **Add-ons**, **Discord**, **Announcements**, **Activity** and **Applications**. Roblox pages (group, games, points, shifts) are the same for both servers.
+* **In Discord:** just use the commands in whichever server you're in. Each server uses its own roles, channels and add-ons. Type **/servers** to see which servers the bot works in, which one you're in, and which roles can use it there.
+
+Good to know:
+
+* Discord bans, kicks, timeouts and channel locks only happen in the server you use the command in.
+* The Roblox group, games, points, shifts and training are shared by both servers.
+* A server listed in EXTRA_SERVER_IDS is always on (its switch on Add-ons > Discord servers is greyed out). To turn it off, take it out of that line.
+
+## Step 31: The Bot log, and copying every log to your HR server (v46)
+
+### The Bot log page
+
+Click **Bot log** in the menu (under **Admin**). Anyone with the **See lists** permission can open it.
+
+It shows everything the bot logs, from **every** Discord server and the dashboard, newest first:
+* Bans, kicks, warnings, timeouts and strikes (Discord, the Roblox group and the game)
+* Promotions, demotions and rank changes
+* Shifts and training: hosted, claimed, unclaimed and concluded
+* Game actions, raid lockdowns, staff-only mode, points boosts, the panic button, temporary ranks, giveaways and more
+
+Each entry says **what** happened, **who** it was about, **who did it**, the **reason**, which **server** it happened in and the **case number** (if cases are on).
+
+* **Filters:** Server, Kind, Search (a name, reason or case number), Done by, From and To. Press **Clear filters** to see everything again.
+* New entries appear by themselves while the page is open (every 20 seconds).
+* **Download (CSV)** gives a spreadsheet of what's shown.
+* Kept for 180 days.
+
+Anything the bot does that changes something is now logged. Commands that didn't post a log entry before (for example /raid, /gamelock, /doublepoints, /panic, /temp, /channelhours and /giveaway) now always do. Look-only commands (like /ranks or /userinfo) aren't logged.
+
+### Copy every log into the HR server's log channel
+
+1. Do Step 30 first (the HR server in EXTRA_SERVER_IDS).
+2. Tap the **⇄** button at the top so it shows **HR**.
+3. Go to **Add-ons**. In **Roles and channels for (your HR server)**:
+   * Pick the HR **Log channel**.
+   * Tick **Copy every log from all your servers into this log channel**.
+4. Press **Save roles and channels**.
+
+From then on, every log entry from your main server also goes into the HR log channel, with a **Server** line saying where it came from. Things done in the HR server go into the HR log channel as before. Your main server's log channel works the same as always.
+
+## Step 32: Publish a game update from the dashboard (v47)
+
+You can publish a new version of a game from the dashboard (and the Android app), without opening Studio again to publish. Owner only.
+
+### One time: let the API key publish
+
+1. Go to **create.roblox.com** > **Open Cloud** > **API Keys** and click your bot's key > **Edit**.
+2. Under **Access Permissions**, add **universe** (also called **Universes**). Pick each game you want to publish to and tick **publish**.
+3. Add **universe-places** too, pick the same games and tick **write**. This lets you save a version without publishing it.
+4. Press **Save**. The key itself doesn't change, so you don't need to touch settings.txt.
+
+### Each time you update a game
+
+1. In Roblox Studio, open the game and make your changes.
+2. Click **File** > **Save to File** and save the **.rbxl** file (somewhere you can find it, or iCloud/Google Drive to use your phone).
+3. On the dashboard, go to **System** > **Publish a game update**.
+4. Pick the **Game**. The **Place ID** fills in by itself for the game's start place.
+5. Under **Place file**, pick the .rbxl file.
+6. Leave **Publish it for players** ticked (untick it to only save a version that players don't see yet).
+7. Press **Publish**, then **OK**, and type your password.
+8. When it says **Published**, press **Restart this game's servers now** so players already in the game rejoin into the new version. (New servers get it straight away.)
+
+Good to know:
+* It replaces the **whole place** with the file, so always upload the file you just saved from your newest Studio copy.
+* The most Roblox accepts this way is 100 MB. Bigger games: publish from Studio.
+* Each publish is in the **Admin log** and the **Bot log**.
+* If it says the API key **isn't allowed to publish this game**, do the one-time steps above for that game.
+
+## Step 33: Staff tick-boxes in Discord, short menus and the welcome setup (v48)
+
+Everything here starts **off**, so nothing changes until you switch it on. No commands were removed.
+
+### Make Discord commands follow each account's tick-boxes
+
+1. On the dashboard, go to **Staff accounts**.
+2. At the top, in the owner box, switch on **Discord commands follow these tick-boxes**.
+3. Find a staff member and press **Edit access**.
+4. In **Discord user ID**, paste their Discord ID (in Discord: Settings > Advanced > Developer Mode on, then right-click their name > **Copy User ID**). Press **Link**.
+   * If their staff account is already linked to their Roblox account and they've used **/verify**, you can skip this: the bot finds them that way.
+5. Tick the permissions they should have and press **Save**. For Discord bans, kicks, timeouts and warnings, tick **Discord bans, kicks, timeouts and warnings**.
+
+Good to know:
+* Linked staff can now use a command only if its tick-box is ticked, even if they have the role.
+* Anyone **not** linked works exactly as before (their Discord roles decide).
+* Commands without a tick-box (like /servers) still use roles.
+* Accounts made before v48 don't have the new **Discord bans, kicks, timeouts and warnings** tick-box. Tick it for anyone who should keep using /ban, /kick, /timeout and /warn.
+* Discord still hides /ban, /kick and the other Discord commands from people without the matching Discord permission.
+
+### Give someone a short menu
+
+1. **Staff accounts** > **Edit access** on their row.
+2. Open **Short menu**, tick the pages they use most, and press **Save short menu**.
+3. To undo it, press **Full menu again**.
+
+They can still tap **Show all pages** at the bottom of their menu.
+
+### The welcome setup
+
+* Every new staff account sees it once, the first time they log in.
+* To show it to everyone again (for example after this update), go to **Staff accounts** and press **Show the welcome setup to everyone once**.
+
+### Two-step login for powerful accounts
+
+1. Go to **Add-ons** > **Dashboard security**.
+2. In **Who must use two-step login**, pick **Admins and anyone who can change ranks, ban, restart game servers, do bulk actions or manage in-game moderators**.
+3. Press **Save**. Turn on two-step login on your own account (**My account**) first.
+
+### Backups to iCloud or Google Drive
+
+1. Go to **Add-ons** > **Daily backups**.
+2. Switch on **Also copy each backup to iCloud Drive** or **Also copy each backup to Google Drive** (or both).
+   * Google Drive needs **Google Drive for desktop** installed and signed in on the Mac Mini (google.com/drive/download).
+3. Press **Save**.
+
+### In-game panel actions in the Bot log
+
+The in-game admin panel posts to Discord with a webhook. To have those posts in the **Bot log** (and copied to the HR log channel):
+1. In the AdminPanel script in Studio, make sure **LOG_WEBHOOK_URL** is a webhook for your **log channel** (the one in LOG_CHANNEL_ID).
+2. In the Discord Developer Portal > your bot > **Bot**, switch on **Message Content Intent** and press **Save Changes**.
+3. On the dashboard, go to **Add-ons** > **In-game panel actions in the Bot log**, switch it on and press **Save**.
+4. Restart the bot (**System** > **Restart the bot**).
+
+## Step 34: Run the bot on a NAS with Docker (optional, v48.2)
+
+The bot can run on a Synology NAS instead of the Mac Mini, with the same private Tailscale HTTPS address.
+Follow **docker/DOCKER-NAS.md** in the bot folder. Never run it on both at once.
+
+## Step 35: v49 changes (all optional, everything starts off)
+
+### Rank changes and join requests with the API key (no more surprise cookie problems)
+
+The bot can now change ranks and accept or decline join requests with your **ROBLOX_API_KEY** instead of the
+cookie. The key doesn't expire. Until you do this, everything keeps using the cookie exactly as before.
+
+1. Go to **create.roblox.com/dashboard/credentials** and click **API Keys**.
+2. Find the key that's in your settings.txt and click **...** > **Edit API Key** (or click its name).
+3. Under **Access Permissions**, open **Select API System**, pick **groups**, and click **Add API System**.
+4. Pick your group, and tick **Read** and **Write** (group:read and group:write).
+5. Click **Save Changes** at the bottom. You don't need a new key or a restart.
+6. On the dashboard, the **Overview** page shows **Rank changes and join requests: API key** within a few minutes.
+
+Good to know:
+* In Roblox's group audit log, rank changes made with the key show as made by **the key's owner** (you), not the bot account.
+* If the key can't do something, the bot uses the cookie instead, so nothing breaks. Kicking someone out of the group
+  and group bans still always use the cookie (Roblox has no key option for those yet).
+* **Health alerts** (Add-ons) now also DM the owner (new **DM the owner too** switch, on), send the owner a phone
+  notification, and copy the alert into the Bot log and the HR log channel.
+
+### /channel instead of /lock, /unlock, /slowmode and /purge
+
+They're now `/channel lock`, `/channel unlock`, `/channel slowmode` and `/channel purge`. They work exactly as before.
+This leaves room for new commands (Discord allows 100). Discord updates the list when the bot restarts.
+
+### Let the tick-boxes fully decide /ban, /kick, /timeout, /warn and /channel
+
+1. Go to **Staff accounts** and switch on **Discord commands follow these tick-boxes** (Step 33).
+2. Switch on **Show Discord moderation commands to everyone, so the tick-boxes fully decide**.
+
+Everyone in the server then sees those commands in the list. The bot checks who can use them: linked staff need the
+tick-box, and everyone else needs the Discord permission, as before. Switch it off to go back to Discord hiding them.
+
+### settings.txt is now private
+
+When the bot starts it makes settings.txt (and its saved copies) and the data folder readable by its own account only.
+The **Overview** page shows **settings.txt: only the bot can read it**. If it says other accounts can read it:
+* **Mac:** in Finder, right-click settings.txt > **Get Info** > **Sharing & Permissions**: set **everyone** to **No Access**.
+* **Synology:** Control Panel > **Shared Folder** > **docker** > **Edit** > **Permissions**: only your own account
+  (and administrators) should have **Read/Write**. Set everyone else to **No access** and click **Save**.
+
+### Backups: check one, and a monthly check
+
+* **System** > backups list: press **Check** next to any backup to check every file in it can be read (nothing is changed).
+* **Add-ons** > **Daily backups** > switch on **Check the newest backup once a month**. The result is posted in the log
+  channel and DMed to you.
+
+### Game health check
+
+**Add-ons** > **Game health check** > switch it on > **Save**. Every 3 hours the bot checks each game: Roblox can find it,
+the API key can still read its data stores and bans, and (when people are playing) its servers are reporting in. It posts
+in the log channel and DMs you only when something stops (or starts) working. Press **Check now** to try it.
+
+### Pictures in message previews
+
+The message preview on the dashboard now shows pictures from Discord and Imgur links (before, only Roblox pictures showed).
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:
@@ -958,10 +1244,10 @@ These need Step 6.
 | `/warn member reason` | Save a warning. They get a DM saying who warned them and the warning. | Timeout Members |
 | `/warnings member` | Show saved warnings | Timeout Members |
 | `/clearwarnings member` | Delete saved warnings | Timeout Members |
-| `/purge amount [user]` | Bulk-delete up to 100 recent messages | Manage Messages |
-| `/slowmode seconds` | Set slowmode in the channel (0 = off) | Manage Channels |
-| `/lock [reason]` | Stop @everyone posting in the channel | Manage Channels |
-| `/unlock` | Undo `/lock` | Manage Channels |
+| `/channel purge amount [user]` | Bulk-delete up to 100 recent messages (was `/purge`) | Manage Messages |
+| `/channel slowmode seconds` | Set slowmode in the channel, 0 = off (was `/slowmode`) | Manage Channels |
+| `/channel lock [reason]` | Stop @everyone posting in the channel (was `/lock`) | Manage Channels |
+| `/channel unlock` | Undo `/channel lock` (was `/unlock`) | Manage Channels |
 | `/userinfo member` | Join date, warnings, timeout, linked Roblox account | Timeout Members |
 | `/verify username` | Anyone: link their Discord to their Roblox account (via a code in their profile) | Everyone |
 | `/unverify [member]` | Unlink yourself, or (mods) unlink someone else | Everyone / mod roles |

@@ -52,6 +52,7 @@ class ServerStore {
       sessionReminderChannelId: s.sessionReminderChannelId || '',
       shiftPingRoleId: s.shiftPingRoleId || '',
       trainingPingRoleId: s.trainingPingRoleId || '',
+      copyAllLogs: s.copyAllLogs === true,
     };
   }
 
@@ -95,6 +96,7 @@ class ServerStore {
     if ('hostRoleIds' in patch) next.hostRoleIds = ids(patch.hostRoleIds, 'Host roles');
     if ('logChannelId' in patch) next.logChannelId = one(patch.logChannelId, 'Log channel');
     if ('announcementChannelId' in patch) next.announcementChannelId = one(patch.announcementChannelId, 'Announcement channel');
+    if ('copyAllLogs' in patch) next.copyAllLogs = patch.copyAllLogs === true;
     if (main) {
       if ('sessionReminderChannelId' in patch) next.sessionReminderChannelId = one(patch.sessionReminderChannelId, 'Session reminder channel');
       if ('shiftPingRoleId' in patch) next.shiftPingRoleId = one(patch.shiftPingRoleId, 'Shift ping role');

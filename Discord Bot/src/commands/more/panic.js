@@ -18,7 +18,7 @@ module.exports = {
   async execute(interaction, ctx) {
     const root = ctx.rootCtx || ctx;
     const owner = typeof root.ownerDiscordId === 'function' ? root.ownerDiscordId() : null;
-    if (!owner) throw new UserError("The bot doesn't know who the owner is on Discord yet. Link the owner login to your Roblox account (My account), and use /verify.");
+    if (!owner) throw new UserError("The bot doesn't know the owner's Discord account yet, so only the owner can set this up. Ask the owner.");
     if (interaction.user.id !== owner) throw new UserError('Only the owner can use the panic button.');
     const sub = interaction.options.getSubcommand();
     const p = ms(ctx).panic;

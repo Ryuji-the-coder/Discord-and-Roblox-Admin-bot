@@ -107,6 +107,55 @@ class OpenCloudClient {
     return data;
   }
 
+  /**
+   * v47: publishes (or only saves) a whole place file (.rbxl or .rbxlx) as a new version of a place.
+   * Needs an API key with the "universe" publish permission (and "universe-places" write to only save).
+   * Returns the new version number.
+   */
+  async publishPlace(universeId, placeId, file, { publish = true } = {}) {
+    if (!/^\d+$/.test(String(universeId)) || !/^\d+$/.test(String(placeId))) throw new OpenCloudError('Pick a game and a place.');
+    const head = Buffer.from(file).subarray(0, 64).toString('latin1');
+    const binary = head.startsWith('<roblox!');
+    const xml = !binary && /^\s*(<\?xml[^>]*>\s*)?<roblox[\s>]/i.test(head);
+    if (!binary && !xml) throw new OpenCloudError("That isn't a Roblox place file. In Studio, use File > Save to File, then upload the .rbxl file.");
+    if (file.length > 100 * 1024 * 1024) throw new OpenCloudError('That place file is over 100 MB, which is the most Roblox accepts this way. Publish it from Studio instead.');
+    let res;
+    try {
+      res = await this.fetch(`${this.base}/universes/v1/${universeId}/places/${placeId}/versions?versionType=${publish ? 'Published' : 'Saved'}`, {
+        method: 'POST',
+        headers: { 'x-api-key': this.apiKey, 'Content-Type': xml ? 'application/xml' : 'application/octet-stream', Accept: 'application/json' },
+        body: file,
+        signal: AbortSignal.timeout(5 * 60_000),
+      });
+    } catch (err) {
+      throw new OpenCloudError(`Couldn't reach Roblox (${err.name === 'TimeoutError' ? 'timed out' : err.message}). Check the internet connection and try again.`);
+    }
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      const apiMessage = data && (data.message || (Array.isArray(data.errors) && data.errors[0] && data.errors[0].message)) || '';
+      let msg;
+      if (res.status === 401 || res.status === 403) {
+        msg = `Roblox said the API key isn't allowed to ${publish ? 'publish' : 'save'} this game. On the Creator Dashboard: Open Cloud > API Keys > your key > Edit > Access Permissions > add "universe" with the "publish" operation (and "universe-places" with "write") for this game, then Save. The key in settings.txt stays the same.`;
+      } else if (res.status === 404) {
+        msg = "Roblox couldn't find that place in that game. Check the Place ID (it must belong to the game you picked).";
+      } else if (res.status === 409) {
+        msg = 'Roblox is still busy with another upload of this place. Wait a minute and try again.';
+      } else if (res.status === 413) {
+        msg = 'That place file is too big for Roblox to take this way. Publish it from Studio instead.';
+      } else {
+        msg = `Roblox couldn't take the place file (error ${res.status}).`;
+      }
+      throw new OpenCloudError(`${msg}${apiMessage ? ` (Roblox said: ${String(apiMessage).slice(0, 200)})` : ''}`, { status: res.status, apiMessage: apiMessage || null });
+    }
+    return data && data.versionNumber != null ? Number(data.versionNumber) : null;
+  }
+
   restrictionPath(userId) {
     return `/cloud/v2/universes/${this.universeId}/user-restrictions/${userId}`;
   }

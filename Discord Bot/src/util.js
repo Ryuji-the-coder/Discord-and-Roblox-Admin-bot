@@ -114,14 +114,26 @@ function buildLogEmbed({ action, target, by, reason, details, color = COLORS.inf
 
 /** Sends an entry to the log channel, if one is set. Never throws. */
 async function postLog(client, config, logEmbed) {
-  const channelId = config.logChannelId;
-  if (!channelId) return;
   try {
-    const channel = await client.channels.fetch(channelId);
-    if (!channel || typeof channel.send !== 'function') throw new Error('not a text channel');
-    await channel.send({ embeds: [logEmbed] });
+    require('./handler').markLogged();
+  } catch {
+    // not inside a command
+  }
+  const channelId = config.logChannelId;
+  if (channelId) {
+    try {
+      const channel = await client.channels.fetch(channelId);
+      if (!channel || typeof channel.send !== 'function') throw new Error('not a text channel');
+      await channel.send({ embeds: [logEmbed] });
+    } catch (err) {
+      console.warn(`[log] Couldn't post to the log channel (${channelId}): ${err.message}`);
+    }
+  }
+  // v46: also kept for the dashboard's Bot log, and copied to any "every log" channel (e.g. HR)
+  try {
+    await require('./features/botLog').afterLog(config, logEmbed);
   } catch (err) {
-    console.warn(`[log] Couldn't post to the log channel (${channelId}): ${err.message}`);
+    console.warn(`[log] ${err.message}`);
   }
 }
 

@@ -151,8 +151,23 @@ function npmInstall(botDir = BOT_DIR, timeoutMs = 5 * 60_000) {
 
 const SECRET = /(COOKIE|TOKEN|API_KEY|PASSWORD|SECRET|WEBHOOK)/;
 
+/** Settings added in later versions: shown (and added) even when an older settings.txt doesn't have the line yet. */
+const NEWER_SETTINGS = [
+  { key: 'EXTRA_SERVER_IDS', after: 'DISCORD_SERVER_ID', notes: "Optional: other Discord servers the bot also works in (for example a staff or HR server). Paste each server's ID, separated by commas. They're switched on automatically, and you can swap between servers with the server button at the top of the dashboard." },
+];
+
 /** The settings, in file order, with the comment lines above each one. Secrets are never sent. */
 function readSettings(file = path.join(BOT_DIR, 'settings.txt')) {
+  const out = readSettingsFile(file);
+  for (const n of NEWER_SETTINGS) {
+    if (out.some((x) => x.key === n.key)) continue;
+    const at = out.findIndex((x) => x.key === n.after);
+    out.splice(at >= 0 ? at + 1 : out.length, 0, { key: n.key, secret: SECRET.test(n.key), set: false, value: '', notes: n.notes, missing: true });
+  }
+  return out;
+}
+
+function readSettingsFile(file) {
   const lines = fs.readFileSync(file, 'utf8').replace(/^﻿/, '').split(/\r?\n/);
   const out = [];
   let notes = [];
@@ -178,7 +193,7 @@ function readSettings(file = path.join(BOT_DIR, 'settings.txt')) {
 function saveSettings(changes, file = path.join(BOT_DIR, 'settings.txt'), now = Date.now()) {
   if (!changes || typeof changes !== 'object') throw new UserError('Nothing to save.');
   const text = fs.readFileSync(file, 'utf8');
-  const known = new Set(readSettings(file).map((s) => s.key));
+  const known = new Set(readSettings(file).map((x) => x.key));
   const wanted = {};
   for (const [k, v] of Object.entries(changes)) {
     if (!known.has(k)) throw new UserError(`${k} isn't one of your settings.`);
@@ -189,13 +204,26 @@ function saveSettings(changes, file = path.join(BOT_DIR, 'settings.txt'), now = 
     wanted[k] = value;
   }
   if (!Object.keys(wanted).length) throw new UserError('Nothing changed.');
-  const next = text.split(/(\r?\n)/).map((part) => {
+  let next = text.split(/(\r?\n)/).map((part) => {
     const m = /^(\s*)([A-Z][A-Z0-9_]*)(\s*=)(.*)$/.exec(part);
     if (m && Object.prototype.hasOwnProperty.call(wanted, m[2])) return `${m[1]}${m[2]}${m[3]}${wanted[m[2]]}`;
     return part;
   }).join('');
+  // Newer settings an older settings.txt doesn't have yet: add the line (with its note) after the one it belongs with.
+  const inFile = new Set(readSettingsFile(file).map((x) => x.key));
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  for (const n of NEWER_SETTINGS) {
+    if (inFile.has(n.key) || !Object.prototype.hasOwnProperty.call(wanted, n.key)) continue;
+    const lines = next.split(/\r?\n/);
+    const at = lines.findIndex((l) => l.trim().startsWith(`${n.after}=`) || l.trim().startsWith(`${n.after} =`));
+    const add = ['', `# ${n.notes}`, `${n.key}=${wanted[n.key]}`];
+    if (at >= 0) lines.splice(at + 1, 0, ...add);
+    else lines.push(...add);
+    next = lines.join(nl);
+  }
+
   const tmp = `${file}.check`;
-  fs.writeFileSync(tmp, next);
+  fs.writeFileSync(tmp, next, { mode: 0o600 }); // v49: only this account can read the secrets
   try {
     require('../config').loadConfig(tmp);
   } catch (err) {
@@ -205,6 +233,7 @@ function saveSettings(changes, file = path.join(BOT_DIR, 'settings.txt'), now = 
   fs.mkdirSync(path.join(path.dirname(file), 'backups'), { recursive: true });
   const keepCopy = path.join(path.dirname(file), 'backups', `settings-${new Date(now).toISOString().slice(0, 19).replace(/[:]/g, '-')}.txt`);
   fs.copyFileSync(file, keepCopy);
+  try { fs.chmodSync(keepCopy, 0o600); } catch { /* not supported here */ }
   fs.renameSync(tmp, file);
   const copies = fs.readdirSync(path.join(path.dirname(file), 'backups')).filter((n) => /^settings-.*\.txt$/.test(n)).sort();
   for (const old of copies.slice(0, Math.max(0, copies.length - 5))) fs.rmSync(path.join(path.dirname(file), 'backups', old), { force: true });

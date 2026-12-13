@@ -27,6 +27,6 @@ module.exports = {
     n.channelId = msg.channelId;
     n.messageId = msg.id;
     C.sp(ctx).save();
-    return sent.reply({ content: 'Notice posted. See who has read it on the Staff hub.', flags: MessageFlags.Ephemeral });
+    return sent.reply({ content: 'Notice posted. People confirm with the button on it.', flags: MessageFlags.Ephemeral });
   },
 };

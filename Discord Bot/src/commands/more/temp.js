@@ -48,6 +48,13 @@ module.exports = {
       const member = interaction.options.getMember('member');
       const role = interaction.options.getRole('role', true);
       if (role.managed || role.id === interaction.guildId) throw new UserError("That role can't be given.");
+      if (!member || !member.roles) throw new UserError('Pick someone in this server.');
+      const me = interaction.guild && interaction.guild.members && interaction.guild.members.me;
+      if (me && me.roles && me.roles.highest && role.position >= me.roles.highest.position) throw new UserError(`Move the bot's role above ${role.name} in Server Settings > Roles first.`);
+      // Staff can only hand out roles below their own top role (unless they're an admin), so nobody can give themselves more power
+      const mine = interaction.member && interaction.member.roles && interaction.member.roles.highest;
+      const isAdmin = interaction.memberPermissions && interaction.memberPermissions.has && interaction.memberPermissions.has('Administrator');
+      if (!isAdmin && interaction.guild && interaction.guild.ownerId !== interaction.user.id && mine && role.position >= mine.position) throw new UserError(`You can only give roles below your own top role, and ${role.name} isn't.`);
       const t = await guard.tempRole(ctx, { member, roleId: role.id, lengthMs: guard.parseLength(interaction.options.getString('length', true)), by: interaction.user.tag });
       return interaction.editReply({ embeds: [embed(COLORS.ok, 'Temporary role given', `<@${member.id}> has **${role.name}** until <t:${Math.floor(t.until / 1000)}:f>.`)] });
     }

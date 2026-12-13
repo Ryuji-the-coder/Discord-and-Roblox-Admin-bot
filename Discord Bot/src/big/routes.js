@@ -110,7 +110,7 @@ async function gtMenu(env, body, POST, reply) {
   need(env, 'accounts', 'announce');
   const m = await F.saveMenu(env.ctx, body, env.account.name);
   env.record(env.account.name, 'Menu', `${m.items.length} items`);
-  return reply(200, { ok: true, message: `Saved ${m.items.length} menu items. Your games pick them up within 2 minutes.` });
+  return reply(200, { ok: true, message: `Saved ${m.items.length} menu item${m.items.length === 1 ? '' : 's'}. Your games pick them up within 2 minutes.` });
 }
 
 async function gtPoints(env, body, POST, reply) {

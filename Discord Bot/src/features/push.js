@@ -91,6 +91,7 @@ class PushStore {
     const key = String(account).toLowerCase();
     if (!from && !to) delete this.quiet[key];
     else if (!ok(from) || !ok(to)) throw new UserError('Quiet hours look like 22:00 to 08:00.');
+    else if (from === to) throw new UserError('Quiet hours need a different start and end time, like 22:00 to 08:00.');
     else this.quiet[key] = { from, to };
     this.save();
     return this.quiet[key] || null;
