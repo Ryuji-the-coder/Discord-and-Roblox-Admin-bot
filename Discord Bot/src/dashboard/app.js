@@ -475,6 +475,31 @@ function applyPermissions() {
 
 // ---------------------------------------------------------------- staff accounts
 
+let accountRules = {};
+let rulesWired = false;
+function wireRules() {
+  if (rulesWired) return;
+  rulesWired = true;
+  $('welcomeAll').addEventListener('click', async () => {
+    if (!window.confirm('Show the "Make it yours" welcome setup to every staff account the next time they open the dashboard?')) return;
+    try {
+      const r = await api('/api/accounts', { op: 'welcomeall' });
+      toast(r.message, true);
+    } catch (err) { toast(err.message, false); }
+  });
+  $('ruleDiscordTicks').addEventListener('change', async () => {
+    const box = $('ruleDiscordTicks');
+    try {
+      const r = await api('/api/accounts', { op: 'rules', discordFollowsTicks: box.checked });
+      toast(r.message, true);
+      loadAccounts();
+    } catch (err) {
+      box.checked = !box.checked;
+      toast(err.message, false);
+    }
+  });
+}
+
 function accessEditor(a, close) {
   const box = el('div', '', 'access-editor');
   const onRow = el('label', '', 'switch-row');
@@ -540,6 +565,80 @@ function accessEditor(a, close) {
     robloxRow.append(drop);
   }
   box.append(robloxRow);
+  // v48: short menu (pages shown in their menu; their permissions don't change)
+  if (!a.owner) {
+    const m = el('details', '', 'short-menu');
+    m.append(el('summary', a.menu ? `Short menu: ${a.menu.length} pages` : 'Short menu: off (they see every page they can use)'));
+    m.append(el('p', 'Pick the pages their menu shows. Overview, Search, My account, Customise and Help are always there, and they can still tap "Show all pages". This doesn\'t change what they\'re allowed to do.', 'muted small'));
+    const grid = el('div', '', 'menu-grid');
+    const boxes = [];
+    for (const b of document.querySelectorAll('#nav button[data-page]')) {
+      const page = b.dataset.page;
+      if (['overview', 'search', 'account', 'help', 'customise'].includes(page)) continue;
+      const name = b.dataset.origLabel || [...b.childNodes].filter((n) => !(n.classList && (n.classList.contains('ico') || n.classList.contains('nav-badge')))).map((n) => n.textContent).join('').trim();
+      const lab = el('label', '', 'switch-row small');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = page;
+      cb.checked = Boolean(a.menu && a.menu.includes(page));
+      boxes.push(cb);
+      lab.append(cb, document.createTextNode(` ${name}`));
+      grid.append(lab);
+    }
+    m.append(grid);
+    const mb = el('div', '', 'buttons');
+    const mSave = el('button', 'Save short menu', 'primary');
+    mSave.type = 'button';
+    mSave.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/accounts', { op: 'menu', name: a.name, pages: boxes.filter((x) => x.checked).map((x) => x.value) });
+        toast(r.message, true);
+        loadAccounts();
+      } catch (err) { toast(err.message, false); }
+    });
+    mb.append(mSave);
+    if (a.menu) {
+      const mOff = el('button', 'Full menu again');
+      mOff.type = 'button';
+      mOff.addEventListener('click', async () => {
+        try {
+          const r = await api('/api/accounts', { op: 'menu', name: a.name, pages: null });
+          toast(r.message, true);
+          loadAccounts();
+        } catch (err) { toast(err.message, false); }
+      });
+      mb.append(mOff);
+    }
+    m.append(mb);
+    box.append(m);
+  }
+  // v48: their Discord account (for "Discord commands follow these tick-boxes")
+  if (!a.owner) {
+    const dRow = el('div', '', 'discord-row small');
+    const dText = a.discordVia === 'set' ? `Discord: linked (user ID ${a.discordLinked})` : a.discordVia === 'roblox' ? `Discord: linked through their Roblox account (user ID ${a.discordLinked})` : 'Discord: not linked.';
+    dRow.append(el('span', `${dText} `));
+    const dIn = document.createElement('input');
+    dIn.className = 'acc-discord';
+    dIn.inputMode = 'numeric';
+    dIn.maxLength = 20;
+    dIn.placeholder = 'Discord user ID';
+    dIn.setAttribute('aria-label', `Discord user ID for ${a.name}`);
+    dIn.value = a.discordVia === 'set' ? a.discordLinked : '';
+    const dSave = el('button', a.discordVia === 'set' ? 'Change' : 'Link');
+    dSave.type = 'button';
+    dSave.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/accounts', { op: 'discordid', name: a.name, discordId: dIn.value.trim() });
+        toast(r.message, true);
+        loadAccounts();
+      } catch (err) {
+        toast(err.message, false);
+      }
+    });
+    dRow.append(dIn, dSave);
+    dRow.append(el('span', ' In Discord: right-click them > Copy User ID. Leave it empty and press the button to remove it.', 'muted'));
+    box.append(dRow);
+  }
   if (!a.owner) {
     const voRow = el('label', '', 'switch-row small');
     const voBox = el('input');
@@ -641,7 +740,11 @@ function accessEditor(a, close) {
 const PRESET_NAMES = { full: 'Full access', moderator: 'Moderator', helper: 'Helper', none: 'Lookups only', custom: 'Custom' };
 
 async function loadAccounts() {
-  const { accounts, invites, inviteBase, inviteBaseIsLocal, inviteBaseFromSettings } = await api('/api/accounts');
+  const { accounts, invites, inviteBase, inviteBaseIsLocal, inviteBaseFromSettings, rules } = await api('/api/accounts');
+  wireRules();
+  $('rulesBox').hidden = !(me && me.owner && rules);
+  if (rules) $('ruleDiscordTicks').checked = rules.discordFollowsTicks === true;
+  accountRules = rules || {};
   const note = $('inviteBaseNote');
   note.textContent = inviteBaseIsLocal
     ? `Invite links will use ${inviteBase}, which only works on the bot's computer. Set DASHBOARD_URL in settings.txt (or DASHBOARD_ON_NETWORK=yes) so links work on other devices.`
@@ -1295,6 +1398,7 @@ async function loadOverview() {
   PRESETS = o.presets || {};
   ACTION_PERM = o.actionPermission || {};
   applyPermissions();
+  if (window.WELCOME) window.WELCOME.start(Boolean(o.need2fa)); // v48: short menu and "Make it yours"
   loadServerPicker().catch(() => {}); // doesn't hold up the rest of the page
   const summary = me ? (me.owner ? 'Owner · full access' : accessSummary({ ...me, enabled: true })) : '';
   $('meLine').textContent = me ? `Logged in as ${me.name} · ${summary}` : '';

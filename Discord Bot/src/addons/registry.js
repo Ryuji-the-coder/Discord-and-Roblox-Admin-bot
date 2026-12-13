@@ -150,11 +150,12 @@ const ADDONS = {
     about: 'Copies the data folder (strikes, history, logins, linked accounts, slots...) into the backups folder once a day, and keeps the newest ones.',
     needs: '',
     commands: [],
-    defaults: { keep: 14, icloud: false, copyTo: '' },
+    defaults: { keep: 14, icloud: false, gdrive: false, copyTo: '' },
     fields: [
       { key: 'keep', type: 'number', min: 1, max: 90, label: 'Backups to keep' },
       { key: 'icloud', type: 'toggle', label: 'Also copy each backup to iCloud Drive', help: 'Into a "Roblox admin bot backups" folder in iCloud Drive, so the backups survive if this Mac breaks. iCloud Drive must be on (System Settings > your name > iCloud > iCloud Drive).' },
-      { key: 'copyTo', type: 'text', max: 300, label: 'Or copy them to this folder (optional)', help: 'The full path of another folder, e.g. a USB drive: /Volumes/MyDrive/Bot backups. Leave empty if you only want iCloud.' },
+      { key: 'gdrive', type: 'toggle', label: 'Also copy each backup to Google Drive', help: 'Into a "Roblox admin bot backups" folder in your Google Drive. Needs Google Drive for desktop installed and signed in on this Mac (google.com/drive/download).' },
+      { key: 'copyTo', type: 'text', max: 300, label: 'Or copy them to this folder (optional)', help: 'The full path of another folder, e.g. a USB drive: /Volumes/MyDrive/Bot backups. Leave empty if you only want iCloud or Google Drive.' },
     ],
   },
   security: {
@@ -165,7 +166,7 @@ const ADDONS = {
     commands: [],
     defaults: { require2fa: 'off', idleMinutes: 0 },
     fields: [
-      { key: 'require2fa', type: 'select', label: 'Who must use two-step login', options: [['off', 'Nobody has to (it stays optional)'], ['admins', 'Admins (people who manage staff accounts)'], ['powerful', 'Admins and anyone who can change ranks or ban'], ['everyone', 'Everyone']], help: "Until they turn it on, they only see My account, with a message telling them how." },
+      { key: 'require2fa', type: 'select', label: 'Who must use two-step login', options: [['off', 'Nobody has to (it stays optional)'], ['admins', 'Admins (people who manage staff accounts)'], ['powerful', 'Admins and anyone who can change ranks, ban, restart game servers, do bulk actions or manage in-game moderators'], ['everyone', 'Everyone']], help: "Until they turn it on, they only see My account, with a message telling them how." },
       { key: 'idleMinutes', type: 'number', min: 0, max: 1440, label: 'Log out after this many minutes of not using it (0 = never)', help: 'Every device, every account. 60 is a good choice.' },
     ],
   },
@@ -490,7 +491,7 @@ const ADDONS = {
   sales: {
     shared: true,
     title: 'Sales tracker',
-    about: 'Counts game pass and item sales (Robux) per day, week and month, and the best sellers. Shown on the Stats page. Only accounts with the Stats permission see it.',
+    about: 'Counts game pass and item sales (Robux) per day, week and month, and the best sellers. Shown on the Stats page. Only the owner and admins (accounts that can manage staff accounts) see it.',
     needs: 'The bot\'s Roblox account needs permission to view the group\'s funds (Roblox group > Configure > Roles > the bot\'s rank > "View group funds").',
     commands: [],
     defaults: { dailyChannelId: '' },
@@ -508,6 +509,14 @@ const ADDONS = {
       { key: 'accounts', type: 'toggle', label: 'Changes to staff accounts' },
       { key: 'failedLogins', type: 'number', min: 0, max: 100, label: 'Failed logins in an hour before telling you (0 = off)' },
     ],
+  },
+  gamepanellog: {
+    title: 'In-game panel actions in the Bot log',
+    about: 'When moderators use the in-game admin panel, its webhook posts in your log channel. With this on, the bot also puts those posts in the Bot log and copies them to any "copy every log" channel (like the HR server).',
+    needs: 'The AdminPanel script\'s LOG_WEBHOOK_URL must be a webhook for your log channel. Needs Message Content Intent (Discord Developer Portal > Bot). Restart the bot after switching this on.',
+    commands: [],
+    defaults: {},
+    fields: [],
   },
   discordlogs: {
     title: 'Discord logs',

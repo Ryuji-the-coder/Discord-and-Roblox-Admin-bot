@@ -962,6 +962,88 @@ Anything the bot does that changes something is now logged. Commands that didn't
 
 From then on, every log entry from your main server also goes into the HR log channel, with a **Server** line saying where it came from. Things done in the HR server go into the HR log channel as before. Your main server's log channel works the same as always.
 
+## Step 32: Publish a game update from the dashboard (v47)
+
+You can publish a new version of a game from the dashboard (and the Android app), without opening Studio again to publish. Owner only.
+
+### One time: let the API key publish
+
+1. Go to **create.roblox.com** > **Open Cloud** > **API Keys** and click your bot's key > **Edit**.
+2. Under **Access Permissions**, add **universe** (also called **Universes**). Pick each game you want to publish to and tick **publish**.
+3. Add **universe-places** too, pick the same games and tick **write**. This lets you save a version without publishing it.
+4. Press **Save**. The key itself doesn't change, so you don't need to touch settings.txt.
+
+### Each time you update a game
+
+1. In Roblox Studio, open the game and make your changes.
+2. Click **File** > **Save to File** and save the **.rbxl** file (somewhere you can find it, or iCloud/Google Drive to use your phone).
+3. On the dashboard, go to **System** > **Publish a game update**.
+4. Pick the **Game**. The **Place ID** fills in by itself for the game's start place.
+5. Under **Place file**, pick the .rbxl file.
+6. Leave **Publish it for players** ticked (untick it to only save a version that players don't see yet).
+7. Press **Publish**, then **OK**, and type your password.
+8. When it says **Published**, press **Restart this game's servers now** so players already in the game rejoin into the new version. (New servers get it straight away.)
+
+Good to know:
+* It replaces the **whole place** with the file, so always upload the file you just saved from your newest Studio copy.
+* The most Roblox accepts this way is 100 MB. Bigger games: publish from Studio.
+* Each publish is in the **Admin log** and the **Bot log**.
+* If it says the API key **isn't allowed to publish this game**, do the one-time steps above for that game.
+
+## Step 33: Staff tick-boxes in Discord, short menus and the welcome setup (v48)
+
+Everything here starts **off**, so nothing changes until you switch it on. No commands were removed.
+
+### Make Discord commands follow each account's tick-boxes
+
+1. On the dashboard, go to **Staff accounts**.
+2. At the top, in the owner box, switch on **Discord commands follow these tick-boxes**.
+3. Find a staff member and press **Edit access**.
+4. In **Discord user ID**, paste their Discord ID (in Discord: Settings > Advanced > Developer Mode on, then right-click their name > **Copy User ID**). Press **Link**.
+   * If their staff account is already linked to their Roblox account and they've used **/verify**, you can skip this: the bot finds them that way.
+5. Tick the permissions they should have and press **Save**. For Discord bans, kicks, timeouts and warnings, tick **Discord bans, kicks, timeouts and warnings**.
+
+Good to know:
+* Linked staff can now use a command only if its tick-box is ticked, even if they have the role.
+* Anyone **not** linked works exactly as before (their Discord roles decide).
+* Commands without a tick-box (like /servers) still use roles.
+* Accounts made before v48 don't have the new **Discord bans, kicks, timeouts and warnings** tick-box. Tick it for anyone who should keep using /ban, /kick, /timeout and /warn.
+* Discord still hides /ban, /kick and the other Discord commands from people without the matching Discord permission.
+
+### Give someone a short menu
+
+1. **Staff accounts** > **Edit access** on their row.
+2. Open **Short menu**, tick the pages they use most, and press **Save short menu**.
+3. To undo it, press **Full menu again**.
+
+They can still tap **Show all pages** at the bottom of their menu.
+
+### The welcome setup
+
+* Every new staff account sees it once, the first time they log in.
+* To show it to everyone again (for example after this update), go to **Staff accounts** and press **Show the welcome setup to everyone once**.
+
+### Two-step login for powerful accounts
+
+1. Go to **Add-ons** > **Dashboard security**.
+2. In **Who must use two-step login**, pick **Admins and anyone who can change ranks, ban, restart game servers, do bulk actions or manage in-game moderators**.
+3. Press **Save**. Turn on two-step login on your own account (**My account**) first.
+
+### Backups to iCloud or Google Drive
+
+1. Go to **Add-ons** > **Daily backups**.
+2. Switch on **Also copy each backup to iCloud Drive** or **Also copy each backup to Google Drive** (or both).
+   * Google Drive needs **Google Drive for desktop** installed and signed in on the Mac Mini (google.com/drive/download).
+3. Press **Save**.
+
+### In-game panel actions in the Bot log
+
+The in-game admin panel posts to Discord with a webhook. To have those posts in the **Bot log** (and copied to the HR log channel):
+1. In the AdminPanel script in Studio, make sure **LOG_WEBHOOK_URL** is a webhook for your **log channel** (the one in LOG_CHANNEL_ID).
+2. In the Discord Developer Portal > your bot > **Bot**, switch on **Message Content Intent** and press **Save Changes**.
+3. On the dashboard, go to **Add-ons** > **In-game panel actions in the Bot log**, switch it on and press **Save**.
+4. Restart the bot (**System** > **Restart the bot**).
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:

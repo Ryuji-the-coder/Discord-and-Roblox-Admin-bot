@@ -836,3 +836,28 @@ body.in-extra-server .topbar { box-shadow: inset 0 3px 0 #6d4aff; }
 .bl-new { animation: bl-flash 2.5s ease-out; }
 @keyframes bl-flash { from { background: rgba(109, 74, 255, .25); } to { background: transparent; } }
 .bl-moderation .bl-action { color: #ff8a8a; }
+
+/* v48 access rules */
+.rules-box { border: 1px solid var(--edge); border-radius: 10px; padding: .6rem .8rem; margin: .4rem 0 .8rem; }
+.rules-box p { margin: .3rem 0 0; }
+.discord-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .3rem 0; }
+.discord-row .acc-discord { width: 12rem; }
+
+/* v48 short menu and welcome setup */
+.menu-short-hidden { display: none !important; }
+.nav-all { margin-top: .6rem; width: 100%; font-size: .85rem; opacity: .85; }
+.short-menu { margin: .5rem 0; }
+.short-menu summary { cursor: pointer; font-weight: 600; }
+.menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .1rem .8rem; margin: .4rem 0; }
+.welcome { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 1rem; }
+.welcome-card { background: var(--card, #1d2129); color: inherit; border-radius: 16px; padding: 1.2rem 1.3rem; max-width: 34rem; width: 100%; margin: auto 0; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.welcome-card h2 { margin-top: 0; }
+.wl-row { margin: .8rem 0; }
+.wl-label { display: block; font-weight: 600; margin-bottom: .35rem; }
+.wl-choices { display: flex; flex-wrap: wrap; gap: .35rem; }
+.wl-choice.active { outline: 2px solid var(--blue); outline-offset: 1px; }
+.wl-swatch { width: 2.2rem; height: 2.2rem; min-width: 2.2rem; max-width: 2.2rem; min-height: 2.2rem; flex: 0 0 2.2rem; aspect-ratio: 1; border-radius: 50%; background: var(--sw) !important; border: 2px solid rgba(255, 255, 255, .25); padding: 0; }
+.wl-swatch.active { outline: 3px solid #fff; }
+.wl-row select { width: 100%; }
+.wl-buttons { margin-top: 1rem; }
+body.welcome-open { overflow: hidden; }

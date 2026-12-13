@@ -675,11 +675,68 @@
 
   // ---------------------------------------------------------------- page visits
 
+  // ---------------------------------------------------------------- v47: publish a place file
+
+  let plGames = [];
+  let plLastGame = null;
+  async function loadPlace() {
+    const r = await api('/api/placepublish');
+    plGames = r.games || [];
+    $('plNoKey').hidden = r.apiKey;
+    const keep = $('plGame').value;
+    $('plGame').replaceChildren(...plGames.map((g) => Object.assign(el('option', `${g.name} (${g.universeId})`), { value: g.universeId })));
+    if (keep && plGames.some((g) => g.universeId === keep)) $('plGame').value = keep;
+    if (!plGames.length) {
+      $('plGame').replaceChildren(Object.assign(el('option', 'No games in settings.txt'), { value: '' }));
+      $('plGo').disabled = true;
+    }
+    fillPlace();
+  }
+  function fillPlace() {
+    const g = plGames.find((x) => x.universeId === $('plGame').value);
+    if (g && g.rootPlaceId) $('plPlace').value = g.rootPlaceId;
+  }
+  function wirePlace() {
+    $('plGame').addEventListener('change', fillPlace);
+    $('plPublish').addEventListener('change', () => { $('plGo').textContent = $('plPublish').checked ? 'Publish' : 'Save version'; });
+    $('plGo').addEventListener('click', (e) => busy(e.target, async () => {
+      const file = $('plFile').files && $('plFile').files[0];
+      const g = plGames.find((x) => x.universeId === $('plGame').value);
+      if (!g) throw new Error('Pick a game.');
+      if (!file) throw new Error('Pick the .rbxl file you saved from Studio.');
+      if (!/\.rbxlx?$/i.test(file.name)) throw new Error('Pick a .rbxl (or .rbxlx) place file, saved in Studio with File > Save to File.');
+      const place = $('plPlace').value.trim();
+      if (!/^\d{3,20}$/.test(place)) throw new Error("Type the Place ID (the number in the game's web address).");
+      const publish = $('plPublish').checked;
+      if (!confirm(`${publish ? 'Publish' : 'Save'} ${file.name} (${(file.size / 1048576).toFixed(1)} MB) to ${g.name}, place ${place}?${publish ? ' Players get it in new servers straight away.' : ''}`)) return;
+      const pw = prompt('Type your password:');
+      if (!pw) return;
+      $('plInfo').textContent = `Uploading ${file.name}… this can take a minute for big games.`;
+      $('plAfter').hidden = true;
+      const res = await fetch('/api/placepublish', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-Dashboard': '1', 'X-Universe': g.universeId, 'X-Place': place, 'X-Publish': publish ? '1' : '0', 'X-File-Name': encodeURIComponent(file.name), 'X-Confirm-Password': encodeURIComponent(pw) }, body: file });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { $('plInfo').textContent = data.error || `Error ${res.status}`; throw new Error(data.error || `Error ${res.status}`); }
+      $('plInfo').textContent = data.message;
+      toast(data.message, true);
+      plLastGame = g;
+      $('plAfter').hidden = !(publish && g.restart);
+      $('plFile').value = '';
+    }));
+    $('plRestart').addEventListener('click', (e) => busy(e.target, async () => {
+      const g = plLastGame;
+      if (!g || !g.restart) return;
+      if (!confirm(`Restart every server in ${g.name}? Players see "We've just released an update!" with a 10-second countdown, then rejoin into the new version.`)) return;
+      const r = await api('/api/action', { action: 'gameshutdown', universeId: g.restart === 'main' ? '' : g.restart, preset: 'update', seconds: 10 });
+      toast(r.message || 'Restart sent.', true);
+      $('plAfter').hidden = true;
+    }));
+  }
+
   async function visit(page) {
     document.body.classList.toggle('view-only', Boolean(me && me.viewOnly));
     if (page === 'system' && me && me.owner) {
-      if (!loaded.has('system')) { loaded.add('system'); wireSystem(); }
-      await Promise.all([loadChecks(), loadVersions(), loadStorage(), loadSettings(), loadLog()]);
+      if (!loaded.has('system')) { loaded.add('system'); wireSystem(); wirePlace(); }
+      await Promise.all([loadChecks(), loadVersions(), loadStorage(), loadSettings(), loadLog(), loadPlace().catch((err) => { $('plInfo').textContent = err.message; })]);
     }
     if (page === 'gametools') {
       if (!loaded.has('gametools')) { loaded.add('gametools'); wireGameTools(); }

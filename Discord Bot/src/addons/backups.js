@@ -45,13 +45,32 @@ function iCloudDir(home = os.homedir()) {
   return path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
 }
 
+/** v48: Google Drive's "My Drive" folder on a Mac (Google Drive for desktop), or null. */
+function googleDriveDir(home = os.homedir()) {
+  const base = path.join(home, 'Library', 'CloudStorage');
+  let names = [];
+  try { names = fs.readdirSync(base).filter((n) => n.startsWith('GoogleDrive')).sort(); } catch { return null; }
+  for (const n of names) {
+    for (const sub of ['My Drive', 'Mon Drive', 'Meine Ablage']) {
+      const p = path.join(base, n, sub);
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return null;
+}
+
 /**
- * Copies a finished backup folder to iCloud Drive and/or another folder, keeping
+ * Copies a finished backup folder to iCloud Drive, Google Drive and/or another folder, keeping
  * the newest `keep` there too. Returns [{ where, ok, error }].
  */
-function copyOffsite(made, { icloud = false, copyTo = '', keep = 14, home = os.homedir() } = {}) {
+function copyOffsite(made, { icloud = false, gdrive = false, copyTo = '', keep = 14, home = os.homedir() } = {}) {
   const results = [];
   const targets = [];
+  if (gdrive) {
+    const drive = googleDriveDir(home);
+    if (!drive) results.push({ where: 'Google Drive', ok: false, error: "Google Drive for desktop isn't installed or signed in on this Mac (get it from google.com/drive/download)" });
+    else targets.push(['Google Drive', path.join(drive, 'Roblox admin bot backups')]);
+  }
   if (icloud) {
     const cloud = iCloudDir(home);
     if (!fs.existsSync(cloud)) results.push({ where: 'iCloud Drive', ok: false, error: "iCloud Drive isn't switched on for this Mac (System Settings > your name > iCloud > iCloud Drive)" });
@@ -105,4 +124,4 @@ function restoreBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR, now =
   return safety;
 }
 
-module.exports = { backupNow, prune, listBackups, copyOffsite, iCloudDir, restoreBackup, BACKUP_DIR };
+module.exports = { backupNow, prune, listBackups, copyOffsite, iCloudDir, googleDriveDir, restoreBackup, BACKUP_DIR };
