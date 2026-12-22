@@ -2,17 +2,16 @@
 
 /** Shown once to each account after an update ("What's new"). Bump VERSION when adding notes. */
 
-const VERSION = 49;
+const VERSION = 50;
 const NOTES = [
-  'Rank changes and join requests can use the Roblox API key, which doesn\'t expire like the cookie (START-HERE Step 35). The Overview shows which one is used.',
-  'Health alerts now DM the owner, send a phone notification and copy into the Bot log and HR log channel.',
-  '/lock, /unlock, /slowmode and /purge are now /channel lock, unlock, slowmode and purge (same as before, frees room for new commands).',
-  'Staff accounts: new switch to show Discord moderation commands to everyone, so the tick-boxes fully decide.',
-  'settings.txt and the data folder are now kept private to the bot (shown on the Overview).',
-  'Backups: a Check button for each backup, and an optional monthly check.',
-  'New add-on: Game health check (data stores, bans and game scripts, every 3 hours).',
-  'The message preview shows pictures from Discord and Imgur links.',
-  'Fix (49.1): updating from the System page now always restarts the bot, even if it was started by hand. If a new version can\'t start, the bot goes back to the old one by itself and says why.',
+  'A red warning if two copies of the bot run from the same folder (or iCloud syncs the folder). Every save now uses its own temporary file, which fixes the "ENOENT ... .tmp" messages.',
+  'Players > Player lookup: a Full timeline with everything about a player (history, strikes, notes, Bot log, sessions hosted).',
+  'Staff activity: staff scorecards for the last 30 days, with a "gone quiet" flag.',
+  'Cafe game: book staff-only mode for later (once, daily or weekly).',
+  'Two-person approval can cover Discord commands too (/groupban, /grouptempban, /gameban, /groupkick, /setrank).',
+  'Bot log: an Undo button for rank changes, bans and strikes, for 7 days, including ones done with Discord commands.',
+  'The weekly report now lists anything that needs fixing.',
+  'Fix: restoring a backup (System) no longer fails.',
 ];
 
 module.exports = { VERSION, NOTES };

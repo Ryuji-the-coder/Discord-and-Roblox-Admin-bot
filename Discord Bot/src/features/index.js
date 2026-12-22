@@ -17,7 +17,7 @@ function ensureFeatureStores(ctx) {
   if (!root.scheduled) root.scheduled = new ScheduledStore();
   if (!root.stats) root.stats = new StatsStore();
   if (!root.push) root.push = new PushStore();
-  if (!root.undo) root.undo = new UndoStore();
+  if (!root.undo) root.undo = new UndoStore(require('node:path').join(require('../listStore').DATA_DIR, 'undo.json'));
   return ctx;
 }
 

@@ -98,7 +98,7 @@ class DashboardUsers {
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
+    const temp = require('./jsonFile').tempFor(this.file);
     fs.writeFileSync(temp, JSON.stringify({ users: this.users, ownerRoblox: this.ownerRoblox }, null, 2), { mode: 0o600 });
     fs.renameSync(temp, this.file);
   }

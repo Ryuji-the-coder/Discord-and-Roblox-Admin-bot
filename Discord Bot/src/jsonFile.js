@@ -15,11 +15,22 @@ function readJson(file, fallback) {
   }
 }
 
+let seq = 0;
+/**
+ * v50: a temporary file name of its own for every save (process ID + counter), so two saves can never
+ * share one temporary file. (Before, two copies of the bot running from one folder took each other's
+ * temporary file, which showed as "ENOENT: no such file or directory, rename ...json.tmp".)
+ */
+function tempFor(file) {
+  seq = (seq + 1) % 1e6;
+  return `${file}.${process.pid}-${seq}.tmp`;
+}
+
 function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.tmp`;
+  const temp = tempFor(file);
   fs.writeFileSync(temp, JSON.stringify(value, null, 2));
   fs.renameSync(temp, file);
 }
 
-module.exports = { readJson, writeJson };
+module.exports = { readJson, writeJson, tempFor };

@@ -131,6 +131,13 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
       }
     }
 
+    // v50: Two-person approval for Discord commands (when switched on)
+    try {
+      if (await require('./plus/discordApproval').maybeWait(command, interaction, ctx)) return;
+    } catch (err) {
+      console.warn(`[approval] ${err.message}`);
+    }
+
     try {
       // v46: commands that change something are always logged. Most log themselves; any that
       // didn't post a log entry while running get a short one here (from their reply).

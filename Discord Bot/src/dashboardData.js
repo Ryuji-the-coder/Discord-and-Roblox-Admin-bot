@@ -80,6 +80,9 @@ async function stats(ctx, client, startedAt) {
       // v49: how rank changes and join requests are done: 'key', 'cookie' (no key) or 'nokeyaccess'
       groupRoute: !ctx.roblox || !ctx.roblox.apiKey ? 'cookie' : ctx.roblox.groupKey && ctx.roblox.groupKey.ok === false ? 'nokeyaccess' : 'key',
       settingsPrivate: require('./features/secrets').status(require('./config').SETTINGS_PATH),
+      // v50: other copies running from this folder, and iCloud syncing it
+      otherCopies: require('./features/copies').describe(require('./features/copies').watch.state.others || []),
+      icloud: require('./features/copies').watch.state.icloud || '',
       logChannel: Boolean(ctx.config.logChannelId),
       announcementChannel: Boolean(ctx.config.announcementChannelId),
     },

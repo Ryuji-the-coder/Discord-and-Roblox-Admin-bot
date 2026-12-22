@@ -254,6 +254,23 @@ async function main() {
   cl.once(Events.ClientReady, async (c) => {
     console.log(`Discord: logged in as ${c.user.tag}`);
     require('./big/restart').onReady(); // v49.1: an update that got this far has worked
+    // v50: warn if a second copy of the bot runs from this folder, or iCloud syncs the folder
+    require('./features/copies').watch(DATA_DIR, async (st) => {
+      const C = require('./features/copies');
+      if (st.others.length) console.warn(`WARNING: another copy of the bot is running from this folder: ${C.describe(st.others)}. Stop one of them.`);
+      if (!ctx.config.logChannelId) return;
+      const ch = await c.channels.fetch(ctx.config.logChannelId).catch(() => null);
+      if (!ch || typeof ch.send !== 'function') return;
+      const { EmbedBuilder } = require('discord.js');
+      const { COLORS } = require('./util');
+      const e = st.others.length
+        ? new EmbedBuilder().setColor(COLORS.danger).setTitle('⚠️ Two copies of the bot are running').setDescription(`Another copy is running from the same bot folder: ${C.describe(st.others)}. Commands may be answered twice and saving can fail. Stop one of them.`)
+        : null;
+      if (e) {
+        await ch.send({ embeds: [e] }).catch(() => {});
+        await require('./features/botLog').afterPost(ctx.config.logChannelId, { embeds: [e] }).catch(() => {});
+      }
+    });
     require('./features/botLog').install(ctx, c); // v46: dashboard Bot log + copies to an "every log" channel
     checkTempBans();
     startDashboard(ctx, c);

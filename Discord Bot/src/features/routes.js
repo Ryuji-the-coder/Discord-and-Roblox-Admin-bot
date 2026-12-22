@@ -305,6 +305,53 @@ async function inactive(env, body, POST, reply) {
   return reply(200, { on: true, quota: r.quota, rows, canDemote: env.can(env.account, 'ranks'), canWarn: env.can(env.account, 'strikes') });
 }
 
+// ------------------------------------------------------------ v50: staff scorecards
+
+const QUIET_DAYS = 14;
+
+/** Each staff account's last 30 days: sessions hosted, moderation actions, dashboard actions, last active, leave. */
+function buildScorecards(env, now = Date.now()) {
+  const { ctx, users, sessions } = env;
+  const root = ctx.rootCtx || ctx;
+  const from = now - 30 * 86_400_000;
+  const log = root.botLog && Array.isArray(root.botLog.items) ? root.botLog.items.filter((x) => x.at >= from) : [];
+  const acts = typeof env.activity === 'function' ? (env.activity() || []).filter((x) => x.at >= from) : [];
+  const sess = ctx.sessionLog && Array.isArray(ctx.sessionLog.items) ? ctx.sessionLog.items.filter((x) => (x.at || 0) >= from) : [];
+  const seen = {};
+  for (const s of sessions ? sessions.values() : []) {
+    const k = String(s.user || '').toLowerCase();
+    seen[k] = Math.max(seen[k] || 0, s.lastActive || s.lastSeen || 0);
+  }
+  const rows = [];
+  for (const a of users.list()) {
+    const acc = users.get(a.name);
+    if (!acc || !acc.enabled || acc.owner) continue;
+    const names = [acc.name, acc.roblox && acc.roblox.name].filter(Boolean).map((x) => String(x).toLowerCase());
+    const robloxId = acc.roblox && acc.roblox.id ? String(acc.roblox.id) : '';
+    const discordId = acc.discordId || (robloxId && root.links && root.links.findByRoblox ? root.links.findByRoblox(robloxId) : '') || '';
+    const byMe = (by) => {
+      const t = String(by || '').toLowerCase();
+      return names.some((n) => t === n || t.startsWith(`${n} `) || t.includes(`@${n}`) || t.includes(`(${n})`)) || (discordId && t.includes(String(discordId)));
+    };
+    const myLog = log.filter((x) => byMe(x.by) && x.kind !== 'info');
+    const myActs = acts.filter((x) => String(x.who).toLowerCase() === acc.name.toLowerCase());
+    const hosted = sess.filter((s) => s.host && ((robloxId && String(s.host.id) === robloxId) || names.includes(String(s.host.name || '').toLowerCase())));
+    const last = Math.max(seen[acc.name.toLowerCase()] || 0, ...myLog.map((x) => x.at), ...myActs.map((x) => x.at), ...hosted.map((x) => x.at || 0), 0);
+    let leave = null;
+    try { leave = robloxId && ctx.loa && typeof ctx.loa.activeFor === 'function' ? ctx.loa.activeFor(robloxId, now, now) : null; } catch { leave = null; }
+    const quiet = !leave && (!last || now - last > QUIET_DAYS * 86_400_000);
+    rows.push({ name: acc.name, roblox: acc.roblox ? acc.roblox.name : '', hosted: hosted.length, modActions: myLog.length, dashActions: myActs.length, lastActive: last || null, onLeave: Boolean(leave), quiet });
+  }
+  rows.sort((a, b) => Number(b.quiet) - Number(a.quiet) || (b.hosted + b.modActions + b.dashActions) - (a.hosted + a.modActions + a.dashActions));
+  return { rows, quietDays: QUIET_DAYS };
+}
+
+async function scorecards(env, body, POST, reply) {
+  need(env, 'accounts', 'ranks');
+  if (POST) throw new UserError('This page only shows the scorecards.');
+  return reply(200, buildScorecards(env));
+}
+
 // ------------------------------------------------------------ scheduled announcements
 
 async function scheduled(env, body, POST, reply) {
@@ -376,7 +423,19 @@ async function push(env, body, POST, reply) {
 async function undo(env, body, POST, reply) {
   const { ctx, account, client, record } = env;
   if (!POST) throw new UserError('Not found');
-  const item = ctx.undo.take(account.name, str(body.id, 20));
+  // v50: from the Bot log (7 days, needs the permission for that kind of action)
+  let item;
+  if (body.fromLog === true) {
+    const U = require('./undo');
+    const peek = ctx.undo.items.get(str(body.id, 20));
+    if (!peek || peek.used) throw new UserError('That has already been undone, or is too old to undo (7 days).');
+    if (!env.can(account, U.UNDO_PERM[peek.kind])) throw new UserError("Your dashboard account doesn't have permission to undo that.");
+    item = ctx.undo.takeForLog(str(body.id, 20));
+    if (!item) throw new UserError('That is too old to undo (7 days).');
+    if (str(body.reason, 300)) item = { ...item, label: `${item.label} · ${str(body.reason, 300)}` };
+  } else {
+    item = ctx.undo.take(account.name, str(body.id, 20));
+  }
   if (!item) throw new UserError('Too late to undo that (it only works for 5 minutes).');
   const by = account.roblox ? account.roblox.name : account.name;
   const d = item.data;
@@ -479,6 +538,7 @@ const HANDLERS = {
   '/api/training': training,
   '/api/staffprofile': staffProfile,
   '/api/inactive': inactive,
+  '/api/scorecards': scorecards,
   '/api/scheduled': scheduled,
   '/api/charts': stats,
   '/api/push': push,
@@ -491,4 +551,4 @@ const HANDLERS = {
   ...require('./botLogRoutes'), // v46
 };
 
-module.exports = { handle, HANDLERS };
+module.exports = { handle, HANDLERS, buildScorecards };

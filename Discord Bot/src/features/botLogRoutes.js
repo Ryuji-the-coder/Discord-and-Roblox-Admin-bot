@@ -38,6 +38,14 @@ async function botlog(env, body, POST, reply) {
     return reply(200, `﻿${lines.join('\r\n')}\r\n`, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="bot-log.csv"' });
   }
   const r = store.list(p);
+  // v50: the Undo button for rank changes, bans and strikes (7 days)
+  if (root.undo && typeof root.undo.forLogEntry === 'function') {
+    const U = require('./undo');
+    for (const x of r.items) {
+      const u = root.undo.forLogEntry(x);
+      if (u && env.can(env.account, U.UNDO_PERM[u.kind])) x.undo = { id: u.id, label: u.label };
+    }
+  }
   const servers = require('../servers').ourServerIds(root).map((id) => {
     const g = env.client && env.client.guilds && env.client.guilds.cache ? env.client.guilds.cache.get(id) : null;
     return { id, name: g ? g.name : (root.servers && root.servers.get(id).name) || id, main: id === String(root.config.serverId) };

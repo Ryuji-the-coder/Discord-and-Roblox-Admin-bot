@@ -36,7 +36,7 @@ class InviteStore {
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
+    const temp = require('./jsonFile').tempFor(this.file);
     fs.writeFileSync(temp, JSON.stringify(this.invites, null, 2), { mode: 0o600 });
     fs.renameSync(temp, this.file);
   }

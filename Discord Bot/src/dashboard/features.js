@@ -603,6 +603,23 @@
 
   // ---------------------------------------------------------- inactivity review
 
+  // v50: staff scorecards
+  async function loadScorecards() {
+    if (!(can('accounts') || can('ranks'))) { $('scoreCard').hidden = true; return; }
+    const r = await api('/api/scorecards');
+    $('scoreCard').hidden = false;
+    $('scoreQuietDays').textContent = String(r.quietDays);
+    const tb = $('scoreTable').querySelector('tbody');
+    tb.replaceChildren(...(r.rows.length ? r.rows.map((x) => {
+      const tr = document.createElement('tr');
+      const name = el('td', x.roblox && x.roblox.toLowerCase() !== x.name.toLowerCase() ? `${x.name} (@${x.roblox})` : x.name);
+      const tag = el('td', x.onLeave ? '🏖️ On leave' : x.quiet ? '💤 Gone quiet' : '');
+      if (x.quiet) tr.className = 'row-warn';
+      tr.append(name, el('td', String(x.hosted)), el('td', String(x.modActions)), el('td', String(x.dashActions)), el('td', x.lastActive ? when(x.lastActive) : 'Not in the last 30 days'), tag);
+      return tr;
+    }) : [Object.assign(document.createElement('tr'), { innerHTML: '<td colspan="6" class="muted">No staff accounts yet.</td>' })]));
+  }
+
   async function loadInactive() {
     if (!(can('ranks') || can('strikes'))) {
       $('inactiveCard').hidden = true;
@@ -1143,6 +1160,17 @@
     $('lockState').textContent = on ? `🔒 Staff only right now (rank ${r.lock.state.minRank} and above)${r.lock.state.by ? `, since ${r.lock.state.by} turned it on` : ''}.` : '🔓 Open to everyone.';
     $('lockOn').hidden = Boolean(on);
     $('lockOff').hidden = !on;
+    // v50: booked staff-only changes
+    if (!$('lbAt').value) {
+      const d = new Date(Date.now() + 86_400_000);
+      d.setHours(18, 0, 0, 0);
+      $('lbAt').value = toLocalInput(d.getTime());
+    }
+    fill($('lbList'), r.lockBookings || [], (x) => {
+      const item = li(el('strong', new Date(x.at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), ` · ${x.on ? '🔒 staff only' : '🔓 open to everyone'} · ${x.repeat === 'none' ? 'once' : x.repeat} · booked by ${x.by}`);
+      item.append(button('Cancel', () => post('/api/cafegame', { op: 'cancellock', id: x.id }, loadCafeGame), 'warn'));
+      return item;
+    }, 'Nothing booked.');
   }
 
   function wireCafeGame() {
@@ -1162,6 +1190,12 @@
     });
     $('lockOn').addEventListener('click', () => (confirm('Only staff will be able to join the game. Customers in it now may be sent out. Continue?') ? post('/api/cafegame', { op: 'lock', on: true, message: $('lockMsg').value }, loadCafeGame).catch((err) => toast(err.message, false)) : null));
     $('lockOff').addEventListener('click', () => post('/api/cafegame', { op: 'lock', on: false }, loadCafeGame).catch((err) => toast(err.message, false)));
+    $('lockBookForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const at = new Date($('lbAt').value).getTime();
+      if (!Number.isFinite(at)) return toast('Pick the date and time.', false);
+      return post('/api/cafegame', { op: 'booklock', at, on: $('lbOn').value === 'on', message: $('lockMsg').value, repeat: $('lbRepeat').value }, loadCafeGame).catch((err) => toast(err.message, false));
+    });
   }
 
   // ---------------------------------------------------------- page visits
@@ -1176,7 +1210,7 @@
     if (page === 'partners') await loadPartners();
     if (page === 'game') await loadCafeGame().catch(() => {});
     if (page === 'training') await loadTraining();
-    if (page === 'activity') await loadInactive();
+    if (page === 'activity') await Promise.all([loadInactive(), loadScorecards().catch((err) => toast(err.message, false))]);
     if (page === 'announce') await loadScheduled();
     if (page === 'stats') await loadStats();
     if (page === 'hub') await loadHub();

@@ -569,7 +569,52 @@ async function tour(env, body, POST, reply) {
   return reply(200, { offer: !p.tourDone && !signedInBefore, done: p.tourDone });
 }
 
+// ------------------------------------------------------------ v50: a player's full timeline
+
+/** Everything about one Roblox player, newest first: history, strikes, notes, Bot log, sessions hosted. */
+function playerTimeline(ctx, userId, name) {
+  const root = ctx.rootCtx || ctx;
+  const id = String(userId);
+  const lname = String(name || '').toLowerCase();
+  const out = [];
+  const seen = new Set();
+  const push = (x) => {
+    const key = `${Math.round(Number(x.at) / 5000)}|${x.text.slice(0, 40)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(x);
+  };
+  for (const h of ctx.history ? ctx.history.list(id) : []) {
+    const note = h.action === 'Staff note';
+    push({ at: h.at, kind: note ? 'note' : 'action', text: note ? `Note: ${h.reason || ''}` : `${h.action}${h.details ? ` · ${h.details}` : ''}${h.reason && h.reason !== 'No reason given' ? ` · ${h.reason}` : ''}`, by: h.moderatorTag || '' });
+  }
+  for (const s of ctx.strikes ? ctx.strikes.list(id) : []) push({ at: s.at, kind: 'strike', text: `Strike${s.reason ? `: ${s.reason}` : ''}`, by: s.moderatorTag || '' });
+  if (root.botLog && Array.isArray(root.botLog.items)) {
+    for (const b of root.botLog.items) {
+      const t = `${b.target || ''} ${b.details || ''}`.toLowerCase();
+      if (!(t.includes(`id ${id}`) || (lname && (t.includes(`@${lname}`) || t.split(/[^a-z0-9_]+/).includes(lname))))) continue;
+      push({ at: b.at, kind: 'log', text: `${b.action}${b.reason ? ` · ${b.reason}` : ''}`, by: b.by || '', server: b.serverName || '' });
+    }
+  }
+  const sessions = ctx.sessionLog && Array.isArray(ctx.sessionLog.items) ? ctx.sessionLog.items : [];
+  for (const s of sessions) {
+    const hosted = s.host && ((s.host.id && String(s.host.id) === id) || (lname && String(s.host.name || '').toLowerCase() === lname));
+    if (hosted) push({ at: s.at || s.startsAt, kind: 'session', text: `Hosted a ${s.type || 'session'}${s.note ? ` · ${s.note}` : ''}`, by: '' });
+  }
+  return out.filter((x) => Number.isFinite(Number(x.at))).sort((a, b) => b.at - a.at).slice(0, 200);
+}
+
+async function timeline(env, body, POST, reply) {
+  if (!anyPerm(env, 'lists', 'strikes', 'ranks', 'groupban', 'gameban')) throw new UserError("Your dashboard account can't see player records. Ask an admin.");
+  const id = String(env.url.searchParams.get('id') || '').replace(/\D/g, '').slice(0, 20);
+  if (!id) throw new UserError('Look up a player first.');
+  const name = String(env.url.searchParams.get('name') || '').slice(0, 40);
+  return reply(200, { items: playerTimeline(env.ctx, id, name) });
+}
+
 module.exports = {
+  '/api/playertimeline': timeline,
+  playerTimeline,
   '/api/searchall': searchAll,
   '/api/comments': comments,
   '/api/onlinetimes': onlineTimes,

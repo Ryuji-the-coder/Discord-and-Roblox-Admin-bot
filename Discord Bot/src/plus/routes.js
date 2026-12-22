@@ -115,6 +115,7 @@ async function cafeGame(env, body, POST, reply) {
   if (!POST) {
     return reply(200, {
       specials: { on: ctx.addons.enabled('specials'), canEdit: env.can(account, 'announce'), ...store.specials },
+      lockBookings: (store.locks || []).filter((r) => !r.done).sort((a, b) => a.at - b.at),
       restarts: { on: ctx.addons.enabled('restarts'), canEdit: env.can(account, 'shutdown'), list: store.restarts.filter((r) => !r.done).sort((a, b) => a.at - b.at), recent: store.restarts.filter((r) => r.done).slice(-5).reverse(), presets: SHUTDOWN_PRESETS.map((p) => ({ key: p.key, label: p.label })), countdowns: COUNTDOWNS },
       lock: { on: ctx.addons.enabled('stafflock'), canEdit: env.can(account, 'shutdown'), state: store.lock || { on: false }, minRank: ctx.addons.settings('stafflock').minRank },
     });
@@ -133,6 +134,19 @@ async function cafeGame(env, body, POST, reply) {
     const when = new Date(r.at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     record(account.name, 'Restart booked', `${when}${r.repeat !== 'none' ? ` (${r.repeat})` : ''}`);
     return reply(200, { ok: true, message: `Restart booked for ${when}${r.repeat !== 'none' ? `, then ${r.repeat}` : ''}. Players get warnings 10, 5 and 1 minutes before.` });
+  }
+  if (op === 'booklock') {
+    need(env, 'shutdown');
+    const r = require('./game').scheduleLock(ctx, { at: Number(body.at), on: body.on === true, message: str(body.message, 150), repeat: str(body.repeat, 10) || 'none', by: account.name });
+    const when = new Date(r.at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    record(account.name, r.on ? 'Staff-only mode booked' : 'Opening booked', `${when}${r.repeat !== 'none' ? ` (${r.repeat})` : ''}`);
+    return reply(200, { ok: true, message: `Booked: ${r.on ? 'staff only' : 'open to everyone'} at ${when}${r.repeat !== 'none' ? `, then ${r.repeat}` : ''}.` });
+  }
+  if (op === 'cancellock') {
+    need(env, 'shutdown');
+    require('./game').cancelLock(ctx, str(body.id, 20));
+    record(account.name, 'Staff-only booking cancelled', '');
+    return reply(200, { ok: true, message: 'Cancelled.' });
   }
   if (op === 'cancelrestart') {
     need(env, 'shutdown');

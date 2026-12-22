@@ -18,7 +18,7 @@ class LinkStore {
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
+    const temp = require('./jsonFile').tempFor(this.file);
     fs.writeFileSync(temp, JSON.stringify(this.data, null, 2));
     fs.renameSync(temp, this.file);
   }

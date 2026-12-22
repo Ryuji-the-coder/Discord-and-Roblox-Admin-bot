@@ -149,6 +149,7 @@ function startPlus(ctx, client, everyRaw, { runAction } = {}) {
   installEvents(ctx, client);
   const act = runAction || require('../dashboard').runAction;
   every(30_000, 'scheduled restarts', () => game.runRestarts(ctx, client, act), false);
+  every(30_000, 'scheduled staff-only mode', () => game.runLocks(ctx, client), false);
   every(5 * 60_000, 'inactive staff', () => staff.inactiveReport(ctx, client), false);
   every(5 * 60_000, 'promotion suggestions', () => staff.promotionSuggestions(ctx, client), false);
   every(10 * 60_000, 'advent calendar', () => community.updateAdventPanel(ctx, client));

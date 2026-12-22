@@ -713,7 +713,7 @@ const ADDONS = {
   weeklyreport: {
     shared: true,
     title: 'Weekly owner report',
-    about: 'Every week, the owner gets a DM: group and Discord member changes, staff hours, top staff, strikes and bans, tickets, sales and the busiest dashboard accounts.',
+    about: 'Every week, the owner gets a DM: group and Discord member changes, staff hours, top staff, strikes and bans, tickets, sales, the busiest dashboard accounts, and anything that needs fixing (Roblox login, game checks, backups, a second copy of the bot, a failed update).',
     needs: 'Link the owner dashboard account to your Roblox account (My account), and use /verify in Discord.',
     commands: [],
     defaults: { day: '0', time: '18:00', extraIds: '' },
@@ -749,9 +749,9 @@ const ADDONS = {
     shared: true,
     title: 'Two-person approval',
     about: 'Big actions on the dashboard wait for a second person (with the same permission) to approve them on the Approvals page. Stops one hacked or angry account doing lots of damage. Requests run out after 24 hours.',
-    needs: 'Only covers actions on the dashboard. Discord commands use Discord roles.',
+    needs: 'Covers actions on the dashboard. Switch on "Discord commands too" to also cover /groupban, /grouptempban, /gameban, /groupkick and /setrank.',
     commands: [],
-    defaults: { bans: true, bulk: true, shutdown: false, kicks: false, minRank: 0, ownerToo: false },
+    defaults: { bans: true, bulk: true, shutdown: false, kicks: false, minRank: 0, ownerToo: false, discordToo: false },
     fields: [
       { key: 'bans', type: 'toggle', label: 'Group and game bans' },
       { key: 'bulk', type: 'toggle', label: 'Bulk actions (rank many players, accept or decline every join request)' },
@@ -759,6 +759,7 @@ const ADDONS = {
       { key: 'kicks', type: 'toggle', label: 'Group kicks' },
       { key: 'minRank', type: 'number', min: 0, max: 254, label: 'Ranking someone to this rank number or higher (0 = off)' },
       { key: 'ownerToo', type: 'toggle', label: 'The owner account needs approval too' },
+      { key: 'discordToo', type: 'toggle', label: 'Discord commands need approval too', help: 'The same rules for /groupban, /grouptempban, /gameban, /groupkick and /setrank. The command waits for a second person on the Approvals page.' },
     ],
   },
   inactivecheck: {

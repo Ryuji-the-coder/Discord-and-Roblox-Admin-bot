@@ -82,6 +82,8 @@ async function changeRank(interaction, ctx, { mode, rankQuery }) {
   assertAssignable(ctx, target, newRole);
 
   await ctx.roblox.setRole(target.user.id, newRole.id);
+  // v50: can be undone from the Bot log
+  undoable(ctx, interaction, 'rank', { userId: target.user.id, name: target.user.name, roleId: current.id, roleName: current.name, toRoleId: newRole.id }, `rank change for @${target.user.name}`);
 
   const wording = RANK_WORDING[mode];
   const change = `${safeText(current.name)} (${current.rank}) → **${safeText(newRole.name)}** (${newRole.rank})`;
@@ -101,7 +103,24 @@ async function changeRank(interaction, ctx, { mode, rankQuery }) {
  * action is a short label such as "Promoted" or "Kicked". scope is the heading
  * used in the log channel ("Roblox group" or "Roblox game").
  */
+/** v50: saves what's needed to undo a Discord command's action from the Bot log. */
+function undoable(ctx, interaction, kind, data, label) {
+  try {
+    const root = ctx.rootCtx || ctx;
+    if (root.undo) root.undo.add(`discord:${interaction.user.id}`, kind, data, label);
+  } catch {
+    // never stop an action over this
+  }
+}
+const UNDO_FOR = { Banned: 'groupban', 'Temporarily banned': 'groupban', 'Banned from the game': 'gameban', 'Strike given': 'strike' };
+
 async function record(ctx, interaction, user, { action, details, reason, color, scope = 'Roblox group' }) {
+  if (UNDO_FOR[action]) {
+    const kind = UNDO_FOR[action];
+    const data = { userId: user.id, name: user.name };
+    if (kind === 'strike') Object.assign(data, { at: Date.now() - 15_000, byId: interaction.user.id });
+    undoable(ctx, interaction, kind, data, `${action.toLowerCase()} for @${user.name}`);
+  }
   try {
     ctx.history.add(user.id, {
       action,

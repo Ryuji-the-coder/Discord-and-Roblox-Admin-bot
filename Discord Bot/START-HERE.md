@@ -1107,6 +1107,49 @@ in the log channel and DMs you only when something stops (or starts) working. Pr
 
 The message preview on the dashboard now shows pictures from Discord and Imgur links (before, only Roblox pictures showed).
 
+## Step 36: v50 changes
+
+### Two copies of the bot
+
+If a red bar says **Two copies of the bot are running**, one copy was started by hand (a Terminal window) while
+automatic start runs another, or the Mac and the NAS both use one folder.
+1. Close any Terminal window running the bot (click it, press **Control + C**, close it).
+2. Double-click **Show bot messages.command**: the warning goes away within a minute.
+
+If the Overview says **iCloud syncs** the bot folder, move it out of the Desktop:
+1. Double-click **Stop automatic start.command**.
+2. In Finder, move the bot folder into your home folder (**Go** > **Home**).
+3. In the moved folder, double-click **Start bot automatically.command**.
+
+### Player timeline
+
+**Players** > look someone up > open **Full timeline** (under History).
+
+### Staff scorecards
+
+**Staff activity** > **Staff scorecards (last 30 days)**: sessions hosted, moderation actions, dashboard actions and last
+active, with **💤 Gone quiet** for anyone with nothing for 14 days and no approved leave.
+
+### Book staff-only mode
+
+**Cafe game** > **Staff-only mode** > **Book it for later**: pick **Staff only** or **Open to everyone**, the time and how
+often, then **Book it**. Needs the Staff-only mode add-on.
+
+### Approval for Discord commands
+
+**Add-ons** > **Two-person approval** > switch on **Discord commands need approval too** > **Save**. Then /groupban,
+/grouptempban, /gameban, /groupkick and /setrank (to the rank you set or higher) wait on the **Approvals** page for a
+second person with the same permission. The person who asked can't approve their own request.
+
+### Undo from the Bot log
+
+**Bot log** > **↶ Undo** next to a rank change, ban or strike (up to 7 days, needs the matching permission). It works for
+Discord commands too, and the undo is logged.
+
+### Weekly report
+
+The **Weekly report** add-on now ends with **Needs a look** (or **Nothing needs fixing**).
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:
