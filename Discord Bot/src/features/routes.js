@@ -439,33 +439,59 @@ async function undo(env, body, POST, reply) {
   if (!item) throw new UserError('Too late to undo that (it only works for 5 minutes).');
   const by = account.roblox ? account.roblox.name : account.name;
   const d = item.data;
+  const undoId = str(body.id, 20);
+  // v50.1: an undo that fails (Roblox down, cookie expired...) can be tried again. One that can
+  // never work (the rank changed since, the strike is gone) stays used.
+  const final = (message) => Object.assign(new UserError(message), { final: true });
   let message;
   let action;
-  if (item.kind === 'rank') {
-    await ctx.roblox.setRole(d.userId, d.roleId);
-    message = `@${d.name} is back to ${d.roleName}.`;
-    action = 'Rank change undone';
-  } else if (item.kind === 'groupban') {
-    await ctx.roblox.unban(d.userId);
-    if (ctx.tempBans) ctx.tempBans.remove(d.userId);
-    message = `@${d.name} is no longer banned from the group.`;
-    action = 'Group ban undone';
-  } else if (item.kind === 'strike') {
-    let removed = 0;
-    ctx.strikes.removeWhere(d.userId, (e) => {
-      if (removed || e.at < d.at || e.moderatorId !== d.byId) return false;
-      removed += 1;
-      return true;
-    });
-    if (!removed) throw new UserError('That strike was already removed.');
-    message = `Removed the strike from @${d.name}.`;
-    action = 'Strike undone';
-  } else if (item.kind === 'gameban') {
-    await ctx.cloud.setRestriction(d.userId, { active: false });
-    message = `@${d.name} can join the game again.`;
-    action = 'Game ban undone';
-  } else {
-    throw new UserError("That can't be undone.");
+  try {
+    if (item.kind === 'rank') {
+      const { assertManageable, assertAssignable } = require('../robloxActions');
+      const [role, bot] = await Promise.all([ctx.roblox.getMembership(d.userId), ctx.roblox.getBotStanding()]);
+      const target = { user: { id: d.userId, name: d.name }, role, bot };
+      if (!target.role) throw final(`@${d.name} isn't in the group any more, so the rank change wasn't undone.`);
+      if (d.toRoleId != null && String(target.role.id) !== String(d.toRoleId)) {
+        throw final(`@${d.name}'s rank has changed since (now ${target.role.name}), so this wasn't undone. Change their rank with Ranks instead.`);
+      }
+      assertManageable(ctx, target);
+      const old = (await ctx.roblox.getRoles()).find((r) => String(r.id) === String(d.roleId));
+      if (!old) throw final(`The ${d.roleName} rank doesn't exist any more, so the rank change wasn't undone.`);
+      assertAssignable(ctx, target, old);
+      await ctx.roblox.setRole(d.userId, d.roleId);
+      message = `@${d.name} is back to ${d.roleName}.`;
+      action = 'Rank change undone';
+    } else if (item.kind === 'groupban') {
+      await ctx.roblox.unban(d.userId);
+      if (ctx.tempBans) ctx.tempBans.remove(d.userId);
+      message = `@${d.name} is no longer banned from the group.`;
+      action = 'Group ban undone';
+    } else if (item.kind === 'strike') {
+      let removed = 0;
+      ctx.strikes.removeWhere(d.userId, (e) => {
+        if (removed || e.at < d.at || e.moderatorId !== d.byId) return false;
+        removed += 1;
+        return true;
+      });
+      if (!removed) throw final('That strike was already removed.');
+      message = `Removed the strike from @${d.name}.`;
+      action = 'Strike undone';
+    } else if (item.kind === 'gameban') {
+      const now = await ctx.cloud.getRestriction(d.userId);
+      if (!now.banned) throw final(`@${d.name} isn't banned from the game any more.`);
+      if (now.startedAt && now.startedAt > item.at + 2 * 60_000) throw final(`@${d.name} has been banned from the game again since, so this wasn't undone.`);
+      await ctx.cloud.setRestriction(d.userId, { active: false });
+      message = `@${d.name} can join the game again.`;
+      action = 'Game ban undone';
+    } else {
+      throw final("That can't be undone.");
+    }
+  } catch (err) {
+    if (!err.final) {
+      const saved = ctx.undo.items.get(undoId);
+      if (saved && saved.used) { delete saved.used; ctx.undo.save(); }
+    }
+    throw err;
   }
   if (ctx.history) ctx.history.add(d.userId, { action, details: item.label, name: d.name, moderatorId: `dashboard:${account.name.toLowerCase()}`, moderatorTag: by });
   await postLog(client, ctx.config, buildLogEmbed({ action: `Roblox: ${action.toLowerCase()}`, target: `${robloxName({ id: d.userId, name: d.name })}\nID ${d.userId}`, by, color: COLORS.ok })).catch(() => {});

@@ -14,6 +14,18 @@ const BELOW = { 10: 5, 5: 1, 1: 0 }; // each warning is sent while the time left
 
 // ---------------------------------------------------------------- scheduled restarts
 
+/**
+ * v50.1: the next time a daily or weekly booking happens, at the same UK clock time as the first
+ * booking (so 18:00 stays 18:00 when the clocks change), and at least a minute from now.
+ */
+function nextRepeat(r, now = Date.now()) {
+  const days = r.repeat === 'daily' ? 1 : 7;
+  const hhmm = r.ukTime || C.londonParts(r.at).time;
+  let next = C.laterSameUkTime(r.at, days, hhmm);
+  for (let i = 0; next < now + 60_000 && i < 400; i++) next = C.laterSameUkTime(next, days, hhmm);
+  return next;
+}
+
 function scheduleRestart(ctx, { at, universeId = 'main', preset = 'restart', customText = '', seconds = 30, repeat = 'none', by }, now = Date.now()) {
   const root = C.rootOf(ctx);
   if (!root.addons.enabled('restarts')) throw new UserError('Switch on the Scheduled restarts add-on first.');
@@ -26,7 +38,7 @@ function scheduleRestart(ctx, { at, universeId = 'main', preset = 'restart', cus
   if (!['none', 'daily', 'weekly'].includes(repeat)) throw new UserError('Pick how often it repeats.');
   const store = ps(root);
   if (store.restarts.filter((r) => !r.done).length >= 20) throw new UserError('You can have up to 20 restarts booked.');
-  const item = { id: newId(), at: when, universeId: String(universeId || 'main'), preset, customText: String(customText || '').trim().slice(0, 200), seconds: Number(seconds), repeat, warned: [], by: String(by || ''), done: false, created: now };
+  const item = { id: newId(), at: when, ukTime: C.londonParts(when).time, universeId: String(universeId || 'main'), preset, customText: String(customText || '').trim().slice(0, 200), seconds: Number(seconds), repeat, warned: [], by: String(by || ''), done: false, created: now };
   store.restarts.push(item);
   store.save();
   return item;
@@ -79,10 +91,8 @@ async function runRestarts(ctx, client, runAction, now = Date.now()) {
       r.done = true;
     }
     if (r.repeat !== 'none') {
-      const step = r.repeat === 'daily' ? DAY : 7 * DAY;
-      let next = r.at + step;
-      while (next < now + 60_000) next += step;
-      store.restarts.push({ ...r, id: newId(), at: next, warned: [], done: false, ran: undefined, error: undefined, missed: undefined, created: now });
+      const next = nextRepeat(r, now);
+      store.restarts.push({ ...r, id: newId(), at: next, ukTime: r.ukTime || C.londonParts(r.at).time, warned: [], done: false, ran: undefined, error: undefined, missed: undefined, created: now });
     }
   }
   if (did.length || changed) store.save();
@@ -128,7 +138,7 @@ function scheduleLock(ctx, { at, on, message = '', repeat = 'none', by }, now = 
   const store = ps(root);
   if (!Array.isArray(store.locks)) store.locks = [];
   if (store.locks.filter((r) => !r.done).length >= 20) throw new UserError('You can have up to 20 staff-only changes booked.');
-  const item = { id: newId(), at: when, on: Boolean(on), message: String(message || '').trim().slice(0, 150), repeat, by: String(by || ''), done: false, created: now };
+  const item = { id: newId(), at: when, ukTime: C.londonParts(when).time, on: Boolean(on), message: String(message || '').trim().slice(0, 150), repeat, by: String(by || ''), done: false, created: now };
   store.locks.push(item);
   store.save();
   return item;
@@ -166,10 +176,8 @@ async function runLocks(ctx, client, now = Date.now()) {
     }
     r.done = true;
     if (r.repeat !== 'none') {
-      const step = r.repeat === 'daily' ? DAY : 7 * DAY;
-      let next = r.at + step;
-      while (next < now + 60_000) next += step;
-      store.locks.push({ ...r, id: newId(), at: next, done: false, ran: undefined, error: undefined, missed: undefined, created: now });
+      const next = nextRepeat(r, now);
+      store.locks.push({ ...r, id: newId(), at: next, ukTime: r.ukTime || C.londonParts(r.at).time, done: false, ran: undefined, error: undefined, missed: undefined, created: now });
     }
   }
   store.locks = store.locks.filter((r) => !r.done || r.at > now - 30 * DAY).slice(-200);
@@ -177,4 +185,4 @@ async function runLocks(ctx, client, now = Date.now()) {
   return did;
 }
 
-module.exports = { scheduleRestart, cancelRestart, runRestarts, setLock, scheduleLock, cancelLock, runLocks, WARN_MINUTES };
+module.exports = { scheduleRestart, cancelRestart, runRestarts, setLock, scheduleLock, cancelLock, runLocks, nextRepeat, WARN_MINUTES };

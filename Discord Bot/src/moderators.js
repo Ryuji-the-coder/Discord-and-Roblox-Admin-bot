@@ -16,11 +16,7 @@ class ModeratorStore {
   constructor(file) {
     this.file = file;
     this.data = {}; // { robloxUserId: { name, addedBy, at } }
-    try {
-      this.data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
-    } catch (err) {
-      if (err.code !== 'ENOENT') console.warn(`[data] Couldn't read ${file} (${err.message}). Starting with no moderators.`);
-    }
+    this.data = require('./jsonFile').readRecord(file, 'no moderators');
   }
 
   save() {

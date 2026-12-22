@@ -1135,16 +1135,29 @@ active, with **💤 Gone quiet** for anyone with nothing for 14 days and no appr
 **Cafe game** > **Staff-only mode** > **Book it for later**: pick **Staff only** or **Open to everyone**, the time and how
 often, then **Book it**. Needs the Staff-only mode add-on.
 
+The time is UK time, even on a phone set to another time zone. Daily and weekly bookings stay at that time when the
+clocks change (the same goes for **Scheduled restarts**).
+
 ### Approval for Discord commands
 
 **Add-ons** > **Two-person approval** > switch on **Discord commands need approval too** > **Save**. Then /groupban,
 /grouptempban, /gameban, /groupkick and /setrank (to the rank you set or higher) wait on the **Approvals** page for a
 second person with the same permission. The person who asked can't approve their own request.
+The person who asked gets a Discord DM when it's approved or turned down.
 
 ### Undo from the Bot log
 
 **Bot log** > **↶ Undo** next to a rank change, ban or strike (up to 7 days, needs the matching permission). It works for
 Discord commands too, and the undo is logged.
+
+Undo won't run if the player's rank has changed again since, so it can't wipe out a newer change. If Roblox was down,
+press it again later.
+
+### A damaged data file
+
+If a file in the **data** folder gets damaged (for example the Mac lost power while saving), the bot starts that part
+fresh and keeps the damaged file in **data/damaged**. To get the old data back: log in as the owner > **Admin log** >
+**💾 Restore a backup** > **Restore** next to the newest day.
 
 ### Weekly report
 

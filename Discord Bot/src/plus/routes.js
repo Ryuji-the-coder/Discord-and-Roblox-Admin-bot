@@ -12,6 +12,16 @@ const need = (env, ...perms) => {
 
 // ------------------------------------------------------------ two-person approval
 
+/** v50.1: someone who asked with a Discord command gets a DM when it's approved or turned down. */
+const whoDecided = (account) => (account.roblox ? account.roblox.name : account.name);
+const askedText = (item) => String(item.summary || '').replace(/ \(asked in Discord\)$/, '');
+function tellAsker(env, item, text) {
+  if (!item.askerDiscordId || !env.client) return;
+  const { dm, EmbedBuilder, COLORS } = require('../staffplus/common');
+  const e = new EmbedBuilder().setColor(text.startsWith('✅') ? COLORS.ok : COLORS.warn).setDescription(text.slice(0, 4000));
+  dm(env.client, item.askerDiscordId, { embeds: [e] }).catch(() => {});
+}
+
 async function approvals(env, body, POST, reply) {
   const { ctx, account, client, record, runAction } = env;
   const store = ps(ctx);
@@ -37,9 +47,16 @@ async function approvals(env, body, POST, reply) {
     Object.assign(item, { status: 'denied', decidedBy: account.name, decidedAt: Date.now() });
     store.save();
     record(account.name, 'Denied approval request', `${item.by}: ${item.summary}`);
+    tellAsker(env, item, `❌ **${whoDecided(account)}** said no to your request: ${askedText(item)}.`);
     return reply(200, { ok: true, message: `Denied. ${item.by}'s request won't happen.` });
   }
   if (op !== 'approve') throw new UserError('Unknown change.');
+  // v50.1: requests run out after 24 hours, even if the hourly tidy-up hasn't marked it yet
+  if (Date.now() - item.at > 24 * 3600_000) {
+    item.status = 'expired';
+    store.save();
+    throw new UserError('That request ran out (requests last 24 hours). Ask them to do it again.');
+  }
   item.status = 'running';
   store.save();
   try {
@@ -47,6 +64,7 @@ async function approvals(env, body, POST, reply) {
     Object.assign(item, { status: 'approved', decidedBy: account.name, decidedAt: Date.now(), result: String(message).slice(0, 300) });
     store.save();
     record(account.name, 'Approved request', `${item.by}: ${item.summary} → ${message}`);
+    tellAsker(env, item, `✅ **${whoDecided(account)}** approved your request: ${askedText(item)}.\n${String(message).slice(0, 300)}`);
     return reply(200, { ok: true, message: `Approved and done. ${message}` });
   } catch (err) {
     item.status = 'waiting'; // can be tried again

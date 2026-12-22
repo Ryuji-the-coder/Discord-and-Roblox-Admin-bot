@@ -2322,6 +2322,8 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       return send(res, 404, { error: 'Not found' });
     } catch (err) {
       if (err instanceof UserError || err instanceof RobloxError) return send(res, 400, { error: plain(err.message) });
+      const plainDiscord = require('./errors').plainDiscordError(err);
+      if (plainDiscord) { log.warn(`[dashboard] ${err.message}`); return send(res, 400, { error: plainDiscord }); }
       log.error('[dashboard]', err);
       return send(res, 500, { error: 'Something went wrong. The details are in the bot window.' });
     }

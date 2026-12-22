@@ -106,7 +106,7 @@ function listBackups(backupDir = BACKUP_DIR) {
  * files into the data folder. The bot must restart afterwards. Returns the name of the safety copy.
  */
 function restoreBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR, now = Date.now() } = {}) {
-  if (!/^[\w.-]+$/.test(String(name))) throw new Error('Bad backup name.');
+  if (!/^\w[\w.-]*$/.test(String(name))) throw new Error('Bad backup name.');
   const from = path.join(backupDir, name);
   if (!fs.existsSync(from) || !fs.statSync(from).isDirectory()) throw new Error('That backup no longer exists.');
   const safety = `before-restore-${new Date(now).toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
@@ -130,7 +130,7 @@ function restoreBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR, now =
  * Returns { ok, name, files, bytes, bad: [file], missing: [file] }.
  */
 function checkBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR } = {}) {
-  if (!/^[\w.-]+$/.test(String(name))) throw new Error('Bad backup name.');
+  if (!/^\w[\w.-]*$/.test(String(name))) throw new Error('Bad backup name.');
   const dir = path.join(backupDir, name);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error('That backup no longer exists.');
   const out = { ok: true, name, files: 0, bytes: 0, bad: [], missing: [] };

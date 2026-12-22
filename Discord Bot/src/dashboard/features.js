@@ -1114,7 +1114,25 @@
 
   // ---------------------------------------------------------- v35: specials, scheduled restarts, staff-only mode
 
-  const toLocalInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  // v50.1: the booking boxes say "UK time", so they use UK time whatever time zone the phone is in
+  const ukPartsOf = (ms) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const toUkInput = (ms) => { const q = ukPartsOf(ms); return `${q.year}-${q.month}-${q.day}T${q.hour === '24' ? '00' : q.hour}:${q.minute}`; };
+  const fromUkInput = (v) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(v || ''));
+    if (!m) return NaN;
+    const want = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+    let guess = want;
+    for (let i = 0; i < 3; i++) {
+      const q = ukPartsOf(guess);
+      const shown = Date.UTC(Number(q.year), Number(q.month) - 1, Number(q.day), Number(q.hour) % 24, Number(q.minute));
+      if (shown === want) break;
+      guess += want - shown;
+    }
+    return guess;
+  };
+  /** Tomorrow at this UK time, for the booking boxes. */
+  const tomorrowUk = (hhmm) => toUkInput(fromUkInput(`${toUkInput(Date.now() + 86_400_000).slice(0, 10)}T${hhmm}`));
+  const ukWhen = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   function specialRow(x = {}) {
     const row = el('div', '', 'sp-row');
@@ -1145,12 +1163,10 @@
       $('rsPreset').replaceChildren(...r.restarts.presets.map((p) => Object.assign(el('option', p.label), { value: p.key })), Object.assign(el('option', 'Write my own'), { value: 'custom' }));
       $('rsSeconds').replaceChildren(...r.restarts.countdowns.map((n) => Object.assign(el('option', `${n} seconds`), { value: String(n) })));
       $('rsSeconds').value = '30';
-      const d = new Date(Date.now() + 86_400_000);
-      d.setHours(7, 0, 0, 0);
-      $('rsAt').value = toLocalInput(d.getTime());
+      $('rsAt').value = tomorrowUk('07:00');
     }
     fill($('rsList'), r.restarts.list, (x) => {
-      const item = li(el('strong', new Date(x.at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), ` · ${x.repeat === 'none' ? 'once' : x.repeat} · ${x.seconds}s countdown · booked by ${x.by}`);
+      const item = li(el('strong', ukWhen(x.at)), ` · ${x.repeat === 'none' ? 'once' : x.repeat} · ${x.seconds}s countdown · booked by ${x.by}`);
       item.append(button('Cancel', () => post('/api/cafegame', { op: 'cancelrestart', id: x.id }, loadCafeGame), 'warn'));
       return item;
     }, 'No restarts booked.');
@@ -1162,12 +1178,10 @@
     $('lockOff').hidden = !on;
     // v50: booked staff-only changes
     if (!$('lbAt').value) {
-      const d = new Date(Date.now() + 86_400_000);
-      d.setHours(18, 0, 0, 0);
-      $('lbAt').value = toLocalInput(d.getTime());
+      $('lbAt').value = tomorrowUk('18:00');
     }
-    fill($('lbList'), r.lockBookings || [], (x) => {
-      const item = li(el('strong', new Date(x.at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), ` · ${x.on ? '🔒 staff only' : '🔓 open to everyone'} · ${x.repeat === 'none' ? 'once' : x.repeat} · booked by ${x.by}`);
+    fill($('lockBookList'), r.lockBookings || [], (x) => {
+      const item = li(el('strong', ukWhen(x.at)), ` · ${x.on ? '🔒 staff only' : '🔓 open to everyone'} · ${x.repeat === 'none' ? 'once' : x.repeat} · booked by ${x.by}`);
       item.append(button('Cancel', () => post('/api/cafegame', { op: 'cancellock', id: x.id }, loadCafeGame), 'warn'));
       return item;
     }, 'Nothing booked.');
@@ -1184,7 +1198,7 @@
     $('rsPreset').addEventListener('change', () => { $('rsCustomField').hidden = $('rsPreset').value !== 'custom'; });
     $('restartForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      const at = new Date($('rsAt').value).getTime();
+      const at = fromUkInput($('rsAt').value);
       if (!Number.isFinite(at)) return toast('Pick the date and time.', false);
       return post('/api/cafegame', { op: 'restart', at, repeat: $('rsRepeat').value, preset: $('rsPreset').value, customText: $('rsCustom').value, seconds: Number($('rsSeconds').value) }, loadCafeGame).catch((err) => toast(err.message, false));
     });
@@ -1192,7 +1206,7 @@
     $('lockOff').addEventListener('click', () => post('/api/cafegame', { op: 'lock', on: false }, loadCafeGame).catch((err) => toast(err.message, false)));
     $('lockBookForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      const at = new Date($('lbAt').value).getTime();
+      const at = fromUkInput($('lbAt').value);
       if (!Number.isFinite(at)) return toast('Pick the date and time.', false);
       return post('/api/cafegame', { op: 'booklock', at, on: $('lbOn').value === 'on', message: $('lockMsg').value, repeat: $('lbRepeat').value }, loadCafeGame).catch((err) => toast(err.message, false));
     });

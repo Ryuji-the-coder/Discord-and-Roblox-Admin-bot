@@ -14,14 +14,7 @@ class ListStore {
   constructor(file, { maxPerKey = 0 } = {}) {
     this.file = file;
     this.maxPerKey = maxPerKey;
-    this.data = {};
-    try {
-      this.data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
-    } catch (err) {
-      if (err.code !== 'ENOENT') {
-        console.warn(`[data] Couldn't read ${file} (${err.message}). Starting with an empty list.`);
-      }
-    }
+    this.data = require('./jsonFile').readRecord(file, 'an empty list');
   }
 
   save() {

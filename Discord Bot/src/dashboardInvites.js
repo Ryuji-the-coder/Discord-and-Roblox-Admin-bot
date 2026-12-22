@@ -25,12 +25,7 @@ class InviteStore {
   constructor(file) {
     this.file = file;
     this.invites = {}; // hash(secret) -> { id, discordId, discordName, perms, preset, by, created, expires }
-    try {
-      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (saved && typeof saved === 'object') this.invites = saved;
-    } catch {
-      // none yet
-    }
+    this.invites = require('./jsonFile').readRecord(file, 'no invites');
     this.prune();
   }
 

@@ -433,6 +433,9 @@ td.bad { color: var(--bad, #e66); font-weight: 600; }
   table.table td.empty { justify-content: center; }
   table.table td.empty::before { display: none; }
   table.table td select, table.table td input { max-width: 60%; }
+  /* v50.1: a highlighted row tints its whole card (not each line) */
+  table.table tr.row-warn { background: color-mix(in srgb, #f5a623 14%, var(--raised)); }
+  table.table tr.row-warn td { background: none; }
 
   /* Add-ons fold up to their title */
   .phone-only { display: inline-flex; }

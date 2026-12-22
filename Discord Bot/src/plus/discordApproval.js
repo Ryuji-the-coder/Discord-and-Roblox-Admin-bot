@@ -51,8 +51,11 @@ async function maybeWait(command, interaction, ctx) {
   }
   if (!S.needsSecond(root, asking, body, rankOf)) return false;
   const summary = `${WHAT[name]}: ${body.user}${body.reason ? ` · Reason: ${body.reason}` : ''} (asked in Discord)`.slice(0, 200);
-  S.requestApproval(root, asking, body, summary, PERM[name]);
-  await interaction.reply({ content: `⏳ A second person needs to approve this first: **${summary.replace(/ \(asked in Discord\)$/, '')}**. They've been told. It runs out in 24 hours if nobody approves it.`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  const item = S.requestApproval(root, asking, body, summary, PERM[name]);
+  // v50.1: so they can be told when it's approved or turned down
+  item.askerDiscordId = String(interaction.user.id);
+  require('./store').ps(root).save();
+  await interaction.reply({ content: `⏳ A second person needs to approve this first: **${summary.replace(/ \(asked in Discord\)$/, '')}**. They've been told, and you'll get a message when it's decided. It runs out in 24 hours if nobody approves it.`, flags: MessageFlags.Ephemeral }).catch(() => {});
   return true;
 }
 

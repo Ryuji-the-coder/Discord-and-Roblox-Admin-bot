@@ -22,7 +22,7 @@ function weeklyProblems(root, now = Date.now()) {
   if (h && h.cookie === false) out.push('The Roblox login (cookie) isn\'t working: group commands use it.');
   if (h && h.apikey === false) out.push('The Roblox API key isn\'t working: game commands need it.');
   const g = st('gamewatch');
-  if (g && Array.isArray(g.problems) && g.problems.length) out.push(`The game health check has ${g.problems.length} problem${g.problems.length === 1 ? '' : 's'} (Add-ons > Game health check > Check now).`);
+  if (g && Array.isArray(g.problems) && g.problems.length) out.push(`The game health check found ${g.problems.length} problem${g.problems.length === 1 ? '' : 's'}.`);
   const copy = st('backupCopy');
   if (copy && copy.ok === false) out.push(`Backups couldn't be copied off this computer${copy.error ? ` (${String(copy.error).slice(0, 80)})` : ''}.`);
   const check = st('backupCheck');
@@ -52,7 +52,9 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   const guild = client && client.guilds ? client.guilds.cache.get(String(root.config.serverId)) : null;
   const snaps = ms(ctx).weekly.snapshots;
   const last = snaps[snaps.length - 1];
-  const snap = { at: now, groupMembers: info ? info.memberCount : null, discordMembers: guild ? guild.memberCount : null };
+  // v50.1: a count Roblox or Discord didn't send is left out (it used to stop the whole report)
+  const known = (n) => (Number.isFinite(n) ? n : null);
+  const snap = { at: now, groupMembers: info ? known(info.memberCount) : null, discordMembers: guild ? known(guild.memberCount) : null };
   const diff = (a, b) => (a !== null && b !== null && a !== undefined && b !== undefined ? `${a - b >= 0 ? '+' : ''}${(a - b).toLocaleString('en-GB')}` : 'new');
   lines.push(`**👥 Group members:** ${snap.groupMembers !== null ? snap.groupMembers.toLocaleString('en-GB') : '?'} (${last ? diff(snap.groupMembers, last.groupMembers) : 'first report'})`);
   if (snap.discordMembers !== null) lines.push(`**💬 Discord members:** ${snap.discordMembers.toLocaleString('en-GB')} (${last ? diff(snap.discordMembers, last.discordMembers) : 'first report'})`);
@@ -93,7 +95,7 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   // Busiest dashboard accounts
   if (typeof root.activitySummary === 'function') {
     const busy = root.activitySummary(since);
-    if (busy.length) lines.push(`**🖥️ Dashboard:** ${busy.slice(0, 5).map((b) => `${esc(b.who)} ${b.count}${b.failed ? ` (${b.failed} failed)` : ''}`).join(', ')}`);
+    if (busy.length) lines.push(`**🖥️ Staff accounts:** ${busy.slice(0, 5).map((b) => `${esc(b.who)} ${b.count}${b.failed ? ` (${b.failed} failed)` : ''}`).join(', ')}`);
   }
   // v50: anything that needs fixing
   const problems = weeklyProblems(root, now);

@@ -601,7 +601,9 @@ function playerTimeline(ctx, userId, name) {
     const hosted = s.host && ((s.host.id && String(s.host.id) === id) || (lname && String(s.host.name || '').toLowerCase() === lname));
     if (hosted) push({ at: s.at || s.startsAt, kind: 'session', text: `Hosted a ${s.type || 'session'}${s.note ? ` · ${s.note}` : ''}`, by: '' });
   }
-  return out.filter((x) => Number.isFinite(Number(x.at))).sort((a, b) => b.at - a.at).slice(0, 200);
+  // v50.1: no Discord formatting (**bold**, <@id>...) in the page's plain text
+  const { plain } = require('../features/botLog');
+  return out.filter((x) => Number.isFinite(Number(x.at))).sort((a, b) => b.at - a.at).slice(0, 200).map((x) => ({ ...x, text: plain(x.text, 400), by: plain(x.by || '', 80) }));
 }
 
 async function timeline(env, body, POST, reply) {
