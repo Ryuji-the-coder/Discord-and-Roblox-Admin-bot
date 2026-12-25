@@ -15,6 +15,7 @@ const NOTES = [
   'Fix (50.1): booked restarts and staff-only mode use UK time (even on a phone set to another time zone) and stay at that time when the clocks change.',
   'Fix (50.1): Undo won\'t undo a rank that has changed again since, and can be tried again if Roblox was down. Discord askers get a DM when their request is approved or turned down.',
   'Fix (50.1): clearer messages when Discord refuses something (like a missing permission), and a damaged data file is kept in data/damaged instead of being replaced.',
+  'Fix (50.1.1): newer discord.js (14.29), with a security fix for its connection to Discord. The update installs it by itself.',
 ];
 
 module.exports = { VERSION, NOTES };
