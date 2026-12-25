@@ -25,18 +25,13 @@ class InviteStore {
   constructor(file) {
     this.file = file;
     this.invites = {}; // hash(secret) -> { id, discordId, discordName, perms, preset, by, created, expires }
-    try {
-      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (saved && typeof saved === 'object') this.invites = saved;
-    } catch {
-      // none yet
-    }
+    this.invites = require('./jsonFile').readRecord(file, 'no invites');
     this.prune();
   }
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
+    const temp = require('./jsonFile').tempFor(this.file);
     fs.writeFileSync(temp, JSON.stringify(this.invites, null, 2), { mode: 0o600 });
     fs.renameSync(temp, this.file);
   }

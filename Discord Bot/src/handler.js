@@ -131,6 +131,13 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
       }
     }
 
+    // v50: Two-person approval for Discord commands (when switched on)
+    try {
+      if (await require('./plus/discordApproval').maybeWait(command, interaction, ctx)) return;
+    } catch (err) {
+      console.warn(`[approval] ${err.message}`);
+    }
+
     try {
       // v46: commands that change something are always logged. Most log themselves; any that
       // didn't post a log entry while running get a short one here (from their reply).
@@ -139,8 +146,10 @@ function createInteractionHandler({ config: mainConfig, commands, ctx: rootCtx }
       await autoLog(interaction, ctx, command, watch).catch(() => {});
     } catch (err) {
       const expected = err instanceof UserError || err instanceof RobloxError;
-      if (!expected) console.error(`[/${interaction.commandName}]`, err);
-      const message = expected ? err.message : 'Something went wrong running that command. The details are in the bot window.';
+      const plain = expected ? null : require('./errors').plainDiscordError(err);
+      if (plain) console.warn(`[/${interaction.commandName}] ${err.message}`);
+      else if (!expected) console.error(`[/${interaction.commandName}]`, err);
+      const message = expected ? err.message : plain || 'Something went wrong running that command. The details are in the bot window.';
       const payload = { content: '', embeds: [errorEmbed(message)], components: [] };
       if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
       else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});

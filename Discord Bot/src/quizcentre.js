@@ -23,16 +23,12 @@ class QuizBlacklistStore {
   constructor(file = DEFAULT_FILE) {
     this.file = file;
     this.data = {}; // { robloxUserId: { name, reason, by, at } }
-    try {
-      this.data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
-    } catch (err) {
-      if (err.code !== 'ENOENT') console.warn(`[data] Couldn't read ${file} (${err.message}). Starting with an empty quiz blacklist.`);
-    }
+    this.data = require('./jsonFile').readRecord(file, 'an empty quiz blacklist');
   }
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
+    const temp = require('./jsonFile').tempFor(this.file);
     fs.writeFileSync(temp, JSON.stringify(this.data, null, 2));
     fs.renameSync(temp, this.file);
   }

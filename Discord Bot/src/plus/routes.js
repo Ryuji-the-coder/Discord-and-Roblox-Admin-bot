@@ -12,6 +12,16 @@ const need = (env, ...perms) => {
 
 // ------------------------------------------------------------ two-person approval
 
+/** v50.1: someone who asked with a Discord command gets a DM when it's approved or turned down. */
+const whoDecided = (account) => (account.roblox ? account.roblox.name : account.name);
+const askedText = (item) => String(item.summary || '').replace(/ \(asked in Discord\)$/, '');
+function tellAsker(env, item, text) {
+  if (!item.askerDiscordId || !env.client) return;
+  const { dm, EmbedBuilder, COLORS } = require('../staffplus/common');
+  const e = new EmbedBuilder().setColor(text.startsWith('✅') ? COLORS.ok : COLORS.warn).setDescription(text.slice(0, 4000));
+  dm(env.client, item.askerDiscordId, { embeds: [e] }).catch(() => {});
+}
+
 async function approvals(env, body, POST, reply) {
   const { ctx, account, client, record, runAction } = env;
   const store = ps(ctx);
@@ -37,9 +47,16 @@ async function approvals(env, body, POST, reply) {
     Object.assign(item, { status: 'denied', decidedBy: account.name, decidedAt: Date.now() });
     store.save();
     record(account.name, 'Denied approval request', `${item.by}: ${item.summary}`);
+    tellAsker(env, item, `❌ **${whoDecided(account)}** said no to your request: ${askedText(item)}.`);
     return reply(200, { ok: true, message: `Denied. ${item.by}'s request won't happen.` });
   }
   if (op !== 'approve') throw new UserError('Unknown change.');
+  // v50.1: requests run out after 24 hours, even if the hourly tidy-up hasn't marked it yet
+  if (Date.now() - item.at > 24 * 3600_000) {
+    item.status = 'expired';
+    store.save();
+    throw new UserError('That request ran out (requests last 24 hours). Ask them to do it again.');
+  }
   item.status = 'running';
   store.save();
   try {
@@ -47,6 +64,7 @@ async function approvals(env, body, POST, reply) {
     Object.assign(item, { status: 'approved', decidedBy: account.name, decidedAt: Date.now(), result: String(message).slice(0, 300) });
     store.save();
     record(account.name, 'Approved request', `${item.by}: ${item.summary} → ${message}`);
+    tellAsker(env, item, `✅ **${whoDecided(account)}** approved your request: ${askedText(item)}.\n${String(message).slice(0, 300)}`);
     return reply(200, { ok: true, message: `Approved and done. ${message}` });
   } catch (err) {
     item.status = 'waiting'; // can be tried again
@@ -115,6 +133,7 @@ async function cafeGame(env, body, POST, reply) {
   if (!POST) {
     return reply(200, {
       specials: { on: ctx.addons.enabled('specials'), canEdit: env.can(account, 'announce'), ...store.specials },
+      lockBookings: (store.locks || []).filter((r) => !r.done).sort((a, b) => a.at - b.at),
       restarts: { on: ctx.addons.enabled('restarts'), canEdit: env.can(account, 'shutdown'), list: store.restarts.filter((r) => !r.done).sort((a, b) => a.at - b.at), recent: store.restarts.filter((r) => r.done).slice(-5).reverse(), presets: SHUTDOWN_PRESETS.map((p) => ({ key: p.key, label: p.label })), countdowns: COUNTDOWNS },
       lock: { on: ctx.addons.enabled('stafflock'), canEdit: env.can(account, 'shutdown'), state: store.lock || { on: false }, minRank: ctx.addons.settings('stafflock').minRank },
     });
@@ -133,6 +152,19 @@ async function cafeGame(env, body, POST, reply) {
     const when = new Date(r.at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     record(account.name, 'Restart booked', `${when}${r.repeat !== 'none' ? ` (${r.repeat})` : ''}`);
     return reply(200, { ok: true, message: `Restart booked for ${when}${r.repeat !== 'none' ? `, then ${r.repeat}` : ''}. Players get warnings 10, 5 and 1 minutes before.` });
+  }
+  if (op === 'booklock') {
+    need(env, 'shutdown');
+    const r = require('./game').scheduleLock(ctx, { at: Number(body.at), on: body.on === true, message: str(body.message, 150), repeat: str(body.repeat, 10) || 'none', by: account.name });
+    const when = new Date(r.at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    record(account.name, r.on ? 'Staff-only mode booked' : 'Opening booked', `${when}${r.repeat !== 'none' ? ` (${r.repeat})` : ''}`);
+    return reply(200, { ok: true, message: `Booked: ${r.on ? 'staff only' : 'open to everyone'} at ${when}${r.repeat !== 'none' ? `, then ${r.repeat}` : ''}.` });
+  }
+  if (op === 'cancellock') {
+    need(env, 'shutdown');
+    require('./game').cancelLock(ctx, str(body.id, 20));
+    record(account.name, 'Staff-only booking cancelled', '');
+    return reply(200, { ok: true, message: 'Cancelled.' });
   }
   if (op === 'cancelrestart') {
     need(env, 'shutdown');
