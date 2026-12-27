@@ -14,6 +14,31 @@ const WEEK = 7 * DAY;
 
 // ---------------------------------------------------------------- weekly owner report
 
+/** v50: problems for the weekly report (Roblox login, game checks, two copies, backups, updates, quiet staff). */
+function weeklyProblems(root, now = Date.now()) {
+  const out = [];
+  const st = (k) => (root.addonState && typeof root.addonState.get === 'function' ? root.addonState.get(k, null) : null);
+  const h = st('health');
+  if (h && h.cookie === false) out.push('The Roblox login (cookie) isn\'t working: group commands use it.');
+  if (h && h.apikey === false) out.push('The Roblox API key isn\'t working: game commands need it.');
+  const g = st('gamewatch');
+  if (g && Array.isArray(g.problems) && g.problems.length) out.push(`The game health check found ${g.problems.length} problem${g.problems.length === 1 ? '' : 's'}.`);
+  const copy = st('backupCopy');
+  if (copy && copy.ok === false) out.push(`Backups couldn't be copied off this computer${copy.error ? ` (${String(copy.error).slice(0, 80)})` : ''}.`);
+  const check = st('backupCheck');
+  if (check && check.ok === false) out.push('The monthly backup check found a problem.');
+  try {
+    const c = require('../features/copies').watch.state;
+    if (c.others && c.others.length) out.push('Two copies of the bot are running from the same folder.');
+    if (c.icloud) out.push(c.icloud);
+  } catch { /* fine */ }
+  try {
+    const u = require('../big/restart').lastUpdate(now);
+    if (u && u.state === 'rolledback') out.push(`The update to ${u.to} couldn't start, so the bot went back to ${u.from}.`);
+  } catch { /* fine */ }
+  return out;
+}
+
 async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   const root = C.rootOf(ctx);
   if (!root.addons.enabled('weeklyreport')) return null;
@@ -27,7 +52,9 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   const guild = client && client.guilds ? client.guilds.cache.get(String(root.config.serverId)) : null;
   const snaps = ms(ctx).weekly.snapshots;
   const last = snaps[snaps.length - 1];
-  const snap = { at: now, groupMembers: info ? info.memberCount : null, discordMembers: guild ? guild.memberCount : null };
+  // v50.1: a count Roblox or Discord didn't send is left out (it used to stop the whole report)
+  const known = (n) => (Number.isFinite(n) ? n : null);
+  const snap = { at: now, groupMembers: info ? known(info.memberCount) : null, discordMembers: guild ? known(guild.memberCount) : null };
   const diff = (a, b) => (a !== null && b !== null && a !== undefined && b !== undefined ? `${a - b >= 0 ? '+' : ''}${(a - b).toLocaleString('en-GB')}` : 'new');
   lines.push(`**👥 Group members:** ${snap.groupMembers !== null ? snap.groupMembers.toLocaleString('en-GB') : '?'} (${last ? diff(snap.groupMembers, last.groupMembers) : 'first report'})`);
   if (snap.discordMembers !== null) lines.push(`**💬 Discord members:** ${snap.discordMembers.toLocaleString('en-GB')} (${last ? diff(snap.discordMembers, last.discordMembers) : 'first report'})`);
@@ -68,10 +95,13 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   // Busiest dashboard accounts
   if (typeof root.activitySummary === 'function') {
     const busy = root.activitySummary(since);
-    if (busy.length) lines.push(`**🖥️ Dashboard:** ${busy.slice(0, 5).map((b) => `${esc(b.who)} ${b.count}${b.failed ? ` (${b.failed} failed)` : ''}`).join(', ')}`);
+    if (busy.length) lines.push(`**🖥️ Staff accounts:** ${busy.slice(0, 5).map((b) => `${esc(b.who)} ${b.count}${b.failed ? ` (${b.failed} failed)` : ''}`).join(', ')}`);
   }
+  // v50: anything that needs fixing
+  const problems = weeklyProblems(root, now);
+  lines.push(problems.length ? `\n**⚠️ Needs a look:**\n${problems.map((p) => `• ${p}`).join('\n')}` : '\n**✅ Nothing needs fixing.**');
   ms(ctx).save();
-  const e = new C.EmbedBuilder().setColor(C.COLORS.info).setTitle(`📊 Your week on the team`).setDescription(lines.join('\n')).setFooter({ text: `${C.dayText(since)} to ${C.dayText(now)}` });
+  const e = new C.EmbedBuilder().setColor(problems.length ? C.COLORS.warn : C.COLORS.info).setTitle(`📊 Your week on the team`).setDescription(lines.join('\n')).setFooter({ text: `${C.dayText(since)} to ${C.dayText(now)}` });
   const ids = new Set(String(s.extraIds || '').split(/[\s,]+/).filter((x) => /^\d{15,25}$/.test(x)));
   if (typeof root.ownerDiscordId === 'function' && root.ownerDiscordId()) ids.add(root.ownerDiscordId());
   let sent = 0;
@@ -345,4 +375,5 @@ function forgetMe(ctx, discordId) {
   return removed;
 }
 
-module.exports = { weeklyReport, nudgeTickets, boardText, updateBoard, updateStatChannels, parseEvents, currentBoost, syncBoost, POINTS_STORE, statusData, statusPage, healthCheck, myData, forgetMe };
+module.exports = {
+  weeklyProblems, weeklyReport, nudgeTickets, boardText, updateBoard, updateStatChannels, parseEvents, currentBoost, syncBoost, POINTS_STORE, statusData, statusPage, healthCheck, myData, forgetMe };

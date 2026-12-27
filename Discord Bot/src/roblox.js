@@ -262,6 +262,7 @@ class RobloxClient {
   async getBotStanding({ fresh = false } = {}) {
     if (!fresh && this._standing && Date.now() - this._standing.at < CACHE_MS) return this._standing.value;
     const self = await this.getSelf();
+    if (!self || !self.id) throw new RobloxError("Roblox didn't say which account the bot is logged in as. Try again in a minute.");
     const role = await this.getMembership(self.id);
     const value = {
       id: self.id,

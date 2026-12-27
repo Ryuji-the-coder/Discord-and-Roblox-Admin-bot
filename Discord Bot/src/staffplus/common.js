@@ -107,4 +107,28 @@ function londonParts(ms) {
   return { y: Number(parts.year), m: Number(parts.month), d: Number(parts.day), hh: Number(parts.hour) % 24, mm: Number(parts.minute), dow, date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour === '24' ? '00' : parts.hour}:${parts.minute}` };
 }
 
-module.exports = { sp, rootOf, settings, on, mustLink, linkOf, discordOf, post, editPosted, dm, tellManagers, btn, row, esc, plural, dayText, londonParts, DAY, ButtonStyle, EmbedBuilder, COLORS };
+/** UTC milliseconds for a clock time in London (handles the spring and autumn clock changes). */
+function londonWall(y, m, d, hh, mm) {
+  const want = Date.UTC(y, m - 1, d, hh, mm);
+  let guess = want;
+  for (let i = 0; i < 3; i++) {
+    const p = londonParts(guess);
+    const shown = Date.UTC(p.y, p.m - 1, p.d, p.hh, p.mm);
+    if (shown === want) break;
+    guess += want - shown;
+  }
+  return guess;
+}
+
+/**
+ * v50.1: the same UK clock time `days` later. A booking for 18:00 stays at 18:00 after the clocks
+ * change (adding 24 hours would move it to 17:00 or 19:00). `hhmm` ("18:00") keeps the first booking's time.
+ */
+function laterSameUkTime(ms, days, hhmm = null) {
+  const p = londonParts(ms);
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ''));
+  const [hh, mm] = m ? [Number(m[1]), Number(m[2])] : [p.hh, p.mm];
+  return londonWall(p.y, p.m, p.d + days, hh, mm);
+}
+
+module.exports = { sp, rootOf, settings, on, mustLink, linkOf, discordOf, post, editPosted, dm, tellManagers, btn, row, esc, plural, dayText, londonParts, londonWall, laterSameUkTime, DAY, ButtonStyle, EmbedBuilder, COLORS };

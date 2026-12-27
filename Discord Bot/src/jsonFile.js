@@ -5,21 +5,82 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+/**
+ * v50.1: before the bot starts a damaged data file fresh, it keeps a copy in data/damaged
+ * (the next save would otherwise replace the file, and what was in it would be gone for good).
+ * Keeps the newest 3 copies of each file. Returns the copy's path, or null.
+ */
+function keepDamaged(file, why = '') {
+  try {
+    if (!fs.existsSync(file) || !fs.statSync(file).size) return null;
+    const dir = path.join(path.dirname(file), 'damaged');
+    fs.mkdirSync(dir, { recursive: true });
+    const base = path.basename(file);
+    const copy = path.join(dir, `${base}.${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`);
+    fs.copyFileSync(file, copy);
+    const old = fs.readdirSync(dir).filter((n) => n.startsWith(`${base}.`)).sort();
+    for (const n of old.slice(0, Math.max(0, old.length - 3))) fs.rmSync(path.join(dir, n), { force: true });
+    console.warn(`[data] ${base} was damaged${why ? ` (${why})` : ''}. A copy is in data/damaged, and a backup can put the old data back.`);
+    return copy;
+  } catch {
+    return null;
+  }
+}
+
 function readJson(file, fallback) {
   try {
     const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return value === null || value === undefined ? fallback : value;
+    if (value === null || value === undefined) return fallback;
+    // v50.1: a file that should hold a list or a record but holds plain text or a number is damaged
+    if (fallback !== null && typeof fallback === 'object' && typeof value !== 'object') {
+      keepDamaged(file, 'not the right kind of data');
+      return fallback;
+    }
+    return value;
   } catch (err) {
-    if (err.code !== 'ENOENT') console.warn(`[data] Couldn't read ${file} (${err.message}). Starting fresh.`);
+    if (err.code !== 'ENOENT') {
+      keepDamaged(file, err.message);
+      console.warn(`[data] Couldn't read ${file} (${err.message}). Starting fresh.`);
+    }
     return fallback;
   }
 }
 
+/** v50.1: a record ({ key: value }) from a data file, or {} if it's missing or damaged (a copy of a damaged one is kept). */
+function readRecord(file, label = '') {
+  try {
+    const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (value === null || value === undefined) return {};
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      keepDamaged(file, 'not the right kind of data');
+      return {};
+    }
+    return value;
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      keepDamaged(file, err.message);
+      console.warn(`[data] Couldn't read ${file} (${err.message}). Starting with ${label || 'nothing in it'}.`);
+    }
+    return {};
+  }
+}
+
+let seq = 0;
+/**
+ * v50: a temporary file name of its own for every save (process ID + counter), so two saves can never
+ * share one temporary file. (Before, two copies of the bot running from one folder took each other's
+ * temporary file, which showed as "ENOENT: no such file or directory, rename ...json.tmp".)
+ */
+function tempFor(file) {
+  seq = (seq + 1) % 1e6;
+  return `${file}.${process.pid}-${seq}.tmp`;
+}
+
 function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.tmp`;
+  const temp = tempFor(file);
   fs.writeFileSync(temp, JSON.stringify(value, null, 2));
   fs.renameSync(temp, file);
 }
 
-module.exports = { readJson, writeJson };
+module.exports = { readJson, readRecord, writeJson, tempFor, keepDamaged };

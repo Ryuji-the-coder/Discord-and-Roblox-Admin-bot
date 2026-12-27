@@ -933,7 +933,7 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
         durationSeconds: hours === 0 ? null : hours * 3600,
         privateReason: reason,
         displayReason: shown,
-        excludeAltAccounts: false,
+        excludeAltAccounts: body.banAlts === false, // v50: approved Discord /gameban can say "not alts"
       });
       undoable('gameban', { userId: user.id, name: user.name }, `game ban for @${user.name}`);
       await logAction(ctx, client, user, { scope: 'Roblox game', action: 'Banned from the game', details: hours === 0 ? 'Permanent' : `${hours} hours`, reason, color: COLORS.danger });
@@ -2073,7 +2073,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
           if (!bk.listBackups().some((b) => (b.name || b) === name)) return send(res, 400, { error: 'Pick a backup from the list.' });
           const made = bk.restoreBackup(name);
           record(account.name, 'Backup restored', `${name} (a copy of the data from before was saved as ${made})`);
-          const how = ops.restartSoon(600);
+          const how = require('./big/ops').restartSoon(600);
           send(res, 200, { ok: true, message: `Restored. ${how} Refresh this page in about a minute.` });
           return undefined;
         }
@@ -2322,6 +2322,8 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       return send(res, 404, { error: 'Not found' });
     } catch (err) {
       if (err instanceof UserError || err instanceof RobloxError) return send(res, 400, { error: plain(err.message) });
+      const plainDiscord = require('./errors').plainDiscordError(err);
+      if (plainDiscord) { log.warn(`[dashboard] ${err.message}`); return send(res, 400, { error: plainDiscord }); }
       log.error('[dashboard]', err);
       return send(res, 500, { error: 'Something went wrong. The details are in the bot window.' });
     }

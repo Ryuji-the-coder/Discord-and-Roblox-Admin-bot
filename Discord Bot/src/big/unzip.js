@@ -41,8 +41,11 @@ function readZip(buf) {
     if (total > MAX_TOTAL) throw new UserError('That zip is too big when unpacked.');
     let data;
     if (method === 0) data = Buffer.from(raw);
-    else if (method === 8) data = zlib.inflateRawSync(raw);
-    else throw new UserError(`That zip uses a packing method this can't open (${method}). Make it with the normal "Compress" option.`);
+    else if (method === 8) {
+      // v50.1: never unpack more than the zip says (a broken or booby-trapped zip could fill the memory)
+      try { data = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, size) }); } catch { throw new UserError('That zip file is damaged.'); }
+    } else throw new UserError(`That zip uses a packing method this can't open (${method}). Make it with the normal "Compress" option.`);
+    if (data.length !== size) throw new UserError('That zip file is damaged.');
     out.push({ name: name.replace(/\\/g, '/'), data });
   }
   return out;

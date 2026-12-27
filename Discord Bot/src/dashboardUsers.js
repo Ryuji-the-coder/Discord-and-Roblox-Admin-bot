@@ -87,18 +87,17 @@ class DashboardUsers {
     this.ownerHash = crypto.createHash('sha256').update(String(ownerPassword)).digest();
     this.users = {};
     this.ownerRoblox = null; // { id, name } the owner picked, shown on announcements
-    try {
-      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (saved && saved.users) this.users = saved.users;
-      if (saved && saved.ownerRoblox) this.ownerRoblox = saved.ownerRoblox;
-    } catch (err) {
-      if (err.code !== 'ENOENT') console.warn(`[dashboard] Couldn't read ${file} (${err.message}). Starting with no staff accounts.`);
-    }
+    const saved = require('./jsonFile').readRecord(file, 'no staff accounts');
+    if (saved.users && typeof saved.users === 'object' && !Array.isArray(saved.users)) {
+      // v50.1: skip any account that isn't a proper record (so one damaged entry can't break the page)
+      for (const [k, u] of Object.entries(saved.users)) if (u && typeof u === 'object' && !Array.isArray(u)) this.users[k] = typeof u.name === 'string' ? u : { ...u, name: k };
+    } else if (saved.users) require('./jsonFile').keepDamaged(file, 'the staff accounts list was damaged');
+    if (saved.ownerRoblox && typeof saved.ownerRoblox === 'object') this.ownerRoblox = saved.ownerRoblox;
   }
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
+    const temp = require('./jsonFile').tempFor(this.file);
     fs.writeFileSync(temp, JSON.stringify({ users: this.users, ownerRoblox: this.ownerRoblox }, null, 2), { mode: 0o600 });
     fs.renameSync(temp, this.file);
   }

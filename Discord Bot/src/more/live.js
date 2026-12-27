@@ -104,12 +104,16 @@ async function ordersByDay(ctx, n = 14, now = Date.now()) {
   const { universes } = require('../extras/community');
   const days = [];
   const staff = {};
-  for (let i = n - 1; i >= 0; i--) {
-    const key = new Date(now - i * DAY).toISOString().slice(0, 10); // the game uses UTC dates
+  // v50.1: read all the days at once (one after another took several seconds)
+  const games = universes(root);
+  const keys = [];
+  for (let i = n - 1; i >= 0; i--) keys.push([i, new Date(now - i * DAY).toISOString().slice(0, 10)]); // the game uses UTC dates
+  const texts = await Promise.all(keys.map(([, key]) => Promise.all(games.map((u) => root.cloud.getDataStoreText(u, ORDERS_STORE, key).catch(() => null)))));
+  for (const [k, [i, key]] of keys.entries()) {
     let paid = 0;
     let done = 0;
-    for (const u of universes(root)) {
-      const v = parse(await root.cloud.getDataStoreText(u, ORDERS_STORE, key).catch(() => null));
+    for (const text of texts[k]) {
+      const v = parse(text);
       if (!v) continue;
       paid += Number(v.paid) || 0;
       done += Number(v.done) || 0;

@@ -14,6 +14,7 @@ const SECTIONS = {
   partners: [], // { id, name, link, ad, contact, renew, everyDays, lastPosted, reminded }
   specials: { items: [], title: '', updated: 0, by: '' },
   restarts: [], // { id, at, universeId, preset, customText, seconds, repeat, warned: [], by, done }
+  locks: [], // v50: booked staff-only mode changes { id, at, on, message, repeat, by, done }
   lock: { on: false },
   advent: {}, // year -> { discordId: [days] }
   modmail: {}, // discordId -> { channelId, guildId, opened, last }

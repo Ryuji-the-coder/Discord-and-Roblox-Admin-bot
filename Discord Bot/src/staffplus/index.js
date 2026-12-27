@@ -131,8 +131,10 @@ async function handleComponent(interaction, rootCtx) {
     }
   } catch (err) {
     const expected = err instanceof UserError || err instanceof RobloxError;
-    if (!expected) console.error(`[add-on ${addon}]`, err);
-    return ephemeral({ embeds: [errorEmbed(expected ? err.message : 'Something went wrong. The details are in the bot window.')] });
+    const plain = expected ? null : require('../errors').plainDiscordError(err);
+    if (plain) console.warn(`[add-on ${addon}] ${err.message}`);
+    else if (!expected) console.error(`[add-on ${addon}]`, err);
+    return ephemeral({ embeds: [errorEmbed(expected ? err.message : plain || 'Something went wrong. The details are in the bot window.')] });
   }
   return undefined;
 }

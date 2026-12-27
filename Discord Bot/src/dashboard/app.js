@@ -1379,11 +1379,19 @@ async function loadStats() {
   $('chartNote').textContent = `${num(s.actions7)} actions in the last 7 days · ${num(s.warnings7)} Discord warnings this week`;
   drawChart(s.days);
   const h = s.health;
+  // v50: a red banner on every page while a second copy of the bot is running
+  const banner = $('copiesBanner');
+  if (banner) {
+    banner.hidden = !h.otherCopies;
+    banner.textContent = h.otherCopies ? `⚠️ Two copies of the bot are running from the same folder (the other one: ${h.otherCopies}). Commands may be answered twice. Stop one of them: see START-HERE Step 36.` : '';
+  }
   const items = [
     [h.discord, h.discord ? `Discord: connected${typeof h.discordPing === 'number' ? ` (${h.discordPing} ms)` : ''}` : 'Discord: not connected'],
     [Boolean(overviewData && overviewData.bot), overviewData && overviewData.bot ? `Roblox: logged in as @${overviewData.bot.name}` : 'Roblox: not reachable'],
     [h.gameCommands, h.gameCommands ? 'Game features: on (API key set)' : 'Game features: off (no ROBLOX_API_KEY)'],
     [h.groupRoute === 'key', h.groupRoute === 'key' ? 'Rank changes and join requests: API key (doesn\'t expire)' : h.groupRoute === 'nokeyaccess' ? 'Rank changes and join requests: cookie (give the API key group access, START-HERE Step 35)' : 'Rank changes and join requests: cookie'],
+    [!h.otherCopies, h.otherCopies ? `⚠️ Another copy of the bot is running from this folder: ${h.otherCopies}. Stop one of them (START-HERE Step 36).` : 'Copies running: just this one'],
+    ...(h.icloud ? [[false, `⚠️ ${h.icloud} Move the bot folder to your home folder (START-HERE Step 36).`]] : []),
     [h.settingsPrivate !== 'shared', h.settingsPrivate === 'shared' ? 'settings.txt: other accounts on this computer can read it (START-HERE Step 35)' : h.settingsPrivate === 'private' ? 'settings.txt: only the bot can read it' : 'settings.txt: check its permissions (START-HERE Step 35)'],
     [h.logChannel, h.logChannel ? 'Log channel: set' : 'Log channel: not set (LOG_CHANNEL_ID)'],
     [h.announcementChannel, h.announcementChannel ? 'Announcements channel: set' : 'Announcements channel: not set'],
@@ -1601,6 +1609,26 @@ async function lookup(query) {
     li.append(el('span', `${h.action}${h.details ? ` · ${h.details}` : ''}${h.reason && h.reason !== 'No reason given' ? ` · ${h.reason}` : ''} — by ${h.moderatorTag || 'unknown'}`, 'list-text'), el('span', when(h.at), 'when'));
     return li;
   }, 'Nothing recorded yet.');
+  // v50: full timeline, loaded when it's opened
+  const tlBox = $('pTimelineBox');
+  if (tlBox) {
+    tlBox.open = false;
+    $('pTimeline').replaceChildren();
+    tlBox.ontoggle = async () => {
+      if (!tlBox.open || $('pTimeline').childNodes.length) return;
+      try {
+        const r = await api(`/api/playertimeline?id=${encodeURIComponent(p.user.id)}&name=${encodeURIComponent(p.user.name)}`);
+        const ICON = { action: '⚙️', note: '📝', strike: '⚠️', log: '📜', session: '🎤' };
+        fillList($('pTimeline'), r.items, (x) => {
+          const li = el('li');
+          li.append(el('span', `${ICON[x.kind] || '•'} ${x.text}${x.by ? ` — by ${x.by}` : ''}${x.server ? ` (${x.server})` : ''}`, 'list-text'), el('span', when(x.at), 'when'));
+          return li;
+        }, 'Nothing recorded yet.');
+      } catch (err) {
+        toast(err.message, false);
+      }
+    };
+  }
   if (window.PERSONAL) window.PERSONAL.playerExtra(p.user).catch(() => {}); // cases, appeals, bugs, tickets, orders (v36)
   if (window.BIG) window.BIG.player(p.user).catch(() => {}); // evidence, ban templates (v42)
 }

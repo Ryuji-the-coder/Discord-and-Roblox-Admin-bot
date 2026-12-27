@@ -17,6 +17,8 @@ module.exports = {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     if (!ctx.links.get(interaction.user.id)) throw new UserError('Link your Roblox account first: type `/verify` with your Roblox username.');
     const r = await syncMember(ctx, interaction.guild, interaction.user.id);
+    // v50.1: Discord didn't answer when looking the member up (so nothing was checked)
+    if (r.rankName === null) throw new UserError("Discord didn't answer when the bot looked you up, so your roles weren't checked. Try again in a minute.");
     const lines = [`Roblox rank: **${r.rankName}**`];
     if (r.added.length) lines.push(`Added: ${r.added.join(', ')}`);
     if (r.removed.length) lines.push(`Removed: ${r.removed.join(', ')}`);

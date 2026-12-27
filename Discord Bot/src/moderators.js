@@ -16,16 +16,12 @@ class ModeratorStore {
   constructor(file) {
     this.file = file;
     this.data = {}; // { robloxUserId: { name, addedBy, at } }
-    try {
-      this.data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
-    } catch (err) {
-      if (err.code !== 'ENOENT') console.warn(`[data] Couldn't read ${file} (${err.message}). Starting with no moderators.`);
-    }
+    this.data = require('./jsonFile').readRecord(file, 'no moderators');
   }
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
+    const temp = require('./jsonFile').tempFor(this.file);
     fs.writeFileSync(temp, JSON.stringify(this.data, null, 2));
     fs.renameSync(temp, this.file);
   }

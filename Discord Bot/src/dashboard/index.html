@@ -203,6 +203,7 @@
     </header>
 
     <div id="toast" class="toast" role="status" hidden></div>
+    <div id="copiesBanner" class="danger-banner" role="alert" hidden></div>
     <div id="arrangeBar" class="arrange-banner" hidden>
       <strong>✎ Arranging cards</strong> Use ↑ ↓ ⤒ to move, ▁ to fold, 👁 to hide. Works on every page.
       <label class="switch-row small"><input type="checkbox" id="arrangeShowHidden"> Show hidden cards</label>
@@ -446,6 +447,10 @@
                 <ul id="pHistory" class="list"></ul>
               </div>
             </div>
+            <details id="pTimelineBox" class="spaced" data-perm="lists strikes ranks groupban gameban">
+              <summary><strong>Full timeline</strong> <span class="muted small">everything about this player, newest first</span></summary>
+              <ul id="pTimeline" class="list timeline spaced"></ul>
+            </details>
             <div id="pExtra" class="p-extra" hidden></div>
             <div id="pEvidence" class="p-extra" data-perm="lists strikes gameban" hidden>
               <h4>Evidence</h4>
@@ -580,6 +585,16 @@
           <p id="lockState" class="small"></p>
           <label class="field">What customers see (optional)<input id="lockMsg" maxlength="150" placeholder="e.g. Closed for staff training, back at 7pm!"></label>
           <div class="buttons spaced"><button type="button" id="lockOn" class="warn">Staff only</button><button type="button" id="lockOff">Open to everyone</button></div>
+          <details class="spaced">
+            <summary>Book it for later</summary>
+            <form id="lockBookForm" class="stack spaced">
+              <label class="field">What<select id="lbOn"><option value="on">Staff only</option><option value="off">Open to everyone</option></select></label>
+              <label class="field">When (UK time)<input id="lbAt" type="datetime-local" required></label>
+              <label class="field">Repeat<select id="lbRepeat"><option value="none">Just once</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
+              <div class="buttons"><button type="submit" class="primary">Book it</button></div>
+            </form>
+            <ul id="lockBookList" class="list spaced"></ul>
+          </details>
         </section>
         <section class="card" id="restartsCard" hidden>
           <h3>Scheduled restarts</h3>
@@ -803,6 +818,11 @@
         <h3>Inactivity review</h3>
         <p class="muted small">Staff below this week's quota who aren't on leave. Look at their profile before deciding.</p>
         <ul id="inactiveList" class="list"></ul>
+      </section>
+      <section id="scoreCard" class="card spaced-bottom" data-perm="accounts ranks" hidden>
+        <h3>Staff scorecards (last 30 days)</h3>
+        <p class="muted small">Sessions hosted, moderation actions (Discord commands, buttons and the game), dashboard actions and when they were last active. <strong>Gone quiet</strong> means nothing for <span id="scoreQuietDays">14</span> days and no approved leave.</p>
+        <div class="table-wrap"><table class="table" id="scoreTable"><thead><tr><th>Staff</th><th>Hosted</th><th>Mod actions</th><th>Dashboard</th><th>Last active</th><th></th></tr></thead><tbody></tbody></table></div>
       </section>
       <div class="grid">
         <section class="card wide">

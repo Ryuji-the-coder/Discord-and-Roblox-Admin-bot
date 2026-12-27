@@ -2,6 +2,7 @@
 
 const { SlashCommandBuilder, InteractionContextType, escapeMarkdown } = require('discord.js');
 const { COLORS, embed, safeText, unixTime } = require('../../util');
+const { UserError } = require('../../errors');
 
 module.exports = {
   access: 'ranking',
@@ -13,6 +14,7 @@ module.exports = {
   async execute(interaction, ctx) {
     await interaction.deferReply();
     const [info, bot] = await Promise.all([ctx.roblox.getGroupInfo(), ctx.roblox.getBotStanding()]);
+    if (!info) throw new UserError("Roblox didn't send the group's details. Try again in a minute.");
 
     const result = embed(COLORS.info, String(info.name || 'Group').slice(0, 250))
       .setURL(`https://www.roblox.com/communities/${ctx.config.groupId}`)

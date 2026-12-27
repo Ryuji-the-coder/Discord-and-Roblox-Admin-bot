@@ -44,6 +44,27 @@
       const d = el('p', x.details, 'bl-details muted small');
       li.append(d);
     }
+    // v50: undo a rank change, ban or strike (up to 7 days)
+    if (x.undo) {
+      const b = el('button', '↶ Undo', 'small secondary bl-undo');
+      b.type = 'button';
+      b.title = `Undo the ${x.undo.label}`;
+      b.addEventListener('click', async () => {
+        const why = prompt(`Undo the ${x.undo.label}?\n\nReason (optional):`);
+        if (why === null) return;
+        b.disabled = true;
+        try {
+          const r = await api('/api/undo', { id: x.undo.id, fromLog: true, reason: why });
+          toast(r.message, true);
+          b.textContent = '✓ Undone';
+          load().catch(() => {});
+        } catch (err) {
+          toast(err.message, false);
+          b.disabled = false;
+        }
+      });
+      li.append(b);
+    }
     return li;
   }
 

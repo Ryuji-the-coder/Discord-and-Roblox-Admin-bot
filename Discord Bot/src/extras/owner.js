@@ -156,7 +156,7 @@ async function onRecord(ctx, client, entry, { isOwner }) {
   }
   if (!text) return null;
   const owner = typeof root.ownerDiscordId === 'function' ? root.ownerDiscordId() : null;
-  if (owner) await C.dm(client, owner, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('Dashboard change').setDescription(text).setTimestamp(entry.at)] });
+  if (owner) await C.dm(client, owner, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('🔔 Owner alert').setDescription(text).setTimestamp(entry.at)] });
   if (root.push && root.ownerName) await root.push.notify('logins', { title: 'Dashboard change', body: text.replace(/\*\*/g, '').slice(0, 180), url: '/#adminlog' }, { allowed: (a) => String(a).toLowerCase() === String(root.ownerName()).toLowerCase() }).catch(() => {});
   return text;
 }

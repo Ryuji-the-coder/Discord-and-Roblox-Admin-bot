@@ -305,6 +305,53 @@ async function inactive(env, body, POST, reply) {
   return reply(200, { on: true, quota: r.quota, rows, canDemote: env.can(env.account, 'ranks'), canWarn: env.can(env.account, 'strikes') });
 }
 
+// ------------------------------------------------------------ v50: staff scorecards
+
+const QUIET_DAYS = 14;
+
+/** Each staff account's last 30 days: sessions hosted, moderation actions, dashboard actions, last active, leave. */
+function buildScorecards(env, now = Date.now()) {
+  const { ctx, users, sessions } = env;
+  const root = ctx.rootCtx || ctx;
+  const from = now - 30 * 86_400_000;
+  const log = root.botLog && Array.isArray(root.botLog.items) ? root.botLog.items.filter((x) => x.at >= from) : [];
+  const acts = typeof env.activity === 'function' ? (env.activity() || []).filter((x) => x.at >= from) : [];
+  const sess = ctx.sessionLog && Array.isArray(ctx.sessionLog.items) ? ctx.sessionLog.items.filter((x) => (x.at || 0) >= from) : [];
+  const seen = {};
+  for (const s of sessions ? sessions.values() : []) {
+    const k = String(s.user || '').toLowerCase();
+    seen[k] = Math.max(seen[k] || 0, s.lastActive || s.lastSeen || 0);
+  }
+  const rows = [];
+  for (const a of users.list()) {
+    const acc = users.get(a.name);
+    if (!acc || !acc.enabled || acc.owner) continue;
+    const names = [acc.name, acc.roblox && acc.roblox.name].filter(Boolean).map((x) => String(x).toLowerCase());
+    const robloxId = acc.roblox && acc.roblox.id ? String(acc.roblox.id) : '';
+    const discordId = acc.discordId || (robloxId && root.links && root.links.findByRoblox ? root.links.findByRoblox(robloxId) : '') || '';
+    const byMe = (by) => {
+      const t = String(by || '').toLowerCase();
+      return names.some((n) => t === n || t.startsWith(`${n} `) || t.includes(`@${n}`) || t.includes(`(${n})`)) || (discordId && t.includes(String(discordId)));
+    };
+    const myLog = log.filter((x) => byMe(x.by) && x.kind !== 'info');
+    const myActs = acts.filter((x) => String(x.who).toLowerCase() === acc.name.toLowerCase());
+    const hosted = sess.filter((s) => s.host && ((robloxId && String(s.host.id) === robloxId) || names.includes(String(s.host.name || '').toLowerCase())));
+    const last = Math.max(seen[acc.name.toLowerCase()] || 0, ...myLog.map((x) => x.at), ...myActs.map((x) => x.at), ...hosted.map((x) => x.at || 0), 0);
+    let leave = null;
+    try { leave = robloxId && ctx.loa && typeof ctx.loa.activeFor === 'function' ? ctx.loa.activeFor(robloxId, now, now) : null; } catch { leave = null; }
+    const quiet = !leave && (!last || now - last > QUIET_DAYS * 86_400_000);
+    rows.push({ name: acc.name, roblox: acc.roblox ? acc.roblox.name : '', hosted: hosted.length, modActions: myLog.length, dashActions: myActs.length, lastActive: last || null, onLeave: Boolean(leave), quiet });
+  }
+  rows.sort((a, b) => Number(b.quiet) - Number(a.quiet) || (b.hosted + b.modActions + b.dashActions) - (a.hosted + a.modActions + a.dashActions));
+  return { rows, quietDays: QUIET_DAYS };
+}
+
+async function scorecards(env, body, POST, reply) {
+  need(env, 'accounts', 'ranks');
+  if (POST) throw new UserError('This page only shows the scorecards.');
+  return reply(200, buildScorecards(env));
+}
+
 // ------------------------------------------------------------ scheduled announcements
 
 async function scheduled(env, body, POST, reply) {
@@ -376,37 +423,75 @@ async function push(env, body, POST, reply) {
 async function undo(env, body, POST, reply) {
   const { ctx, account, client, record } = env;
   if (!POST) throw new UserError('Not found');
-  const item = ctx.undo.take(account.name, str(body.id, 20));
+  // v50: from the Bot log (7 days, needs the permission for that kind of action)
+  let item;
+  if (body.fromLog === true) {
+    const U = require('./undo');
+    const peek = ctx.undo.items.get(str(body.id, 20));
+    if (!peek || peek.used) throw new UserError('That has already been undone, or is too old to undo (7 days).');
+    if (!env.can(account, U.UNDO_PERM[peek.kind])) throw new UserError("Your dashboard account doesn't have permission to undo that.");
+    item = ctx.undo.takeForLog(str(body.id, 20));
+    if (!item) throw new UserError('That is too old to undo (7 days).');
+    if (str(body.reason, 300)) item = { ...item, label: `${item.label} · ${str(body.reason, 300)}` };
+  } else {
+    item = ctx.undo.take(account.name, str(body.id, 20));
+  }
   if (!item) throw new UserError('Too late to undo that (it only works for 5 minutes).');
   const by = account.roblox ? account.roblox.name : account.name;
   const d = item.data;
+  const undoId = str(body.id, 20);
+  // v50.1: an undo that fails (Roblox down, cookie expired...) can be tried again. One that can
+  // never work (the rank changed since, the strike is gone) stays used.
+  const final = (message) => Object.assign(new UserError(message), { final: true });
   let message;
   let action;
-  if (item.kind === 'rank') {
-    await ctx.roblox.setRole(d.userId, d.roleId);
-    message = `@${d.name} is back to ${d.roleName}.`;
-    action = 'Rank change undone';
-  } else if (item.kind === 'groupban') {
-    await ctx.roblox.unban(d.userId);
-    if (ctx.tempBans) ctx.tempBans.remove(d.userId);
-    message = `@${d.name} is no longer banned from the group.`;
-    action = 'Group ban undone';
-  } else if (item.kind === 'strike') {
-    let removed = 0;
-    ctx.strikes.removeWhere(d.userId, (e) => {
-      if (removed || e.at < d.at || e.moderatorId !== d.byId) return false;
-      removed += 1;
-      return true;
-    });
-    if (!removed) throw new UserError('That strike was already removed.');
-    message = `Removed the strike from @${d.name}.`;
-    action = 'Strike undone';
-  } else if (item.kind === 'gameban') {
-    await ctx.cloud.setRestriction(d.userId, { active: false });
-    message = `@${d.name} can join the game again.`;
-    action = 'Game ban undone';
-  } else {
-    throw new UserError("That can't be undone.");
+  try {
+    if (item.kind === 'rank') {
+      const { assertManageable, assertAssignable } = require('../robloxActions');
+      const [role, bot] = await Promise.all([ctx.roblox.getMembership(d.userId), ctx.roblox.getBotStanding()]);
+      const target = { user: { id: d.userId, name: d.name }, role, bot };
+      if (!target.role) throw final(`@${d.name} isn't in the group any more, so the rank change wasn't undone.`);
+      if (d.toRoleId != null && String(target.role.id) !== String(d.toRoleId)) {
+        throw final(`@${d.name}'s rank has changed since (now ${target.role.name}), so this wasn't undone. Change their rank with Ranks instead.`);
+      }
+      assertManageable(ctx, target);
+      const old = (await ctx.roblox.getRoles()).find((r) => String(r.id) === String(d.roleId));
+      if (!old) throw final(`The ${d.roleName} rank doesn't exist any more, so the rank change wasn't undone.`);
+      assertAssignable(ctx, target, old);
+      await ctx.roblox.setRole(d.userId, d.roleId);
+      message = `@${d.name} is back to ${d.roleName}.`;
+      action = 'Rank change undone';
+    } else if (item.kind === 'groupban') {
+      await ctx.roblox.unban(d.userId);
+      if (ctx.tempBans) ctx.tempBans.remove(d.userId);
+      message = `@${d.name} is no longer banned from the group.`;
+      action = 'Group ban undone';
+    } else if (item.kind === 'strike') {
+      let removed = 0;
+      ctx.strikes.removeWhere(d.userId, (e) => {
+        if (removed || e.at < d.at || e.moderatorId !== d.byId) return false;
+        removed += 1;
+        return true;
+      });
+      if (!removed) throw final('That strike was already removed.');
+      message = `Removed the strike from @${d.name}.`;
+      action = 'Strike undone';
+    } else if (item.kind === 'gameban') {
+      const now = await ctx.cloud.getRestriction(d.userId);
+      if (!now.banned) throw final(`@${d.name} isn't banned from the game any more.`);
+      if (now.startedAt && now.startedAt > item.at + 2 * 60_000) throw final(`@${d.name} has been banned from the game again since, so this wasn't undone.`);
+      await ctx.cloud.setRestriction(d.userId, { active: false });
+      message = `@${d.name} can join the game again.`;
+      action = 'Game ban undone';
+    } else {
+      throw final("That can't be undone.");
+    }
+  } catch (err) {
+    if (!err.final) {
+      const saved = ctx.undo.items.get(undoId);
+      if (saved && saved.used) { delete saved.used; ctx.undo.save(); }
+    }
+    throw err;
   }
   if (ctx.history) ctx.history.add(d.userId, { action, details: item.label, name: d.name, moderatorId: `dashboard:${account.name.toLowerCase()}`, moderatorTag: by });
   await postLog(client, ctx.config, buildLogEmbed({ action: `Roblox: ${action.toLowerCase()}`, target: `${robloxName({ id: d.userId, name: d.name })}\nID ${d.userId}`, by, color: COLORS.ok })).catch(() => {});
@@ -479,6 +564,7 @@ const HANDLERS = {
   '/api/training': training,
   '/api/staffprofile': staffProfile,
   '/api/inactive': inactive,
+  '/api/scorecards': scorecards,
   '/api/scheduled': scheduled,
   '/api/charts': stats,
   '/api/push': push,
@@ -491,4 +577,4 @@ const HANDLERS = {
   ...require('./botLogRoutes'), // v46
 };
 
-module.exports = { handle, HANDLERS };
+module.exports = { handle, HANDLERS, buildScorecards };

@@ -164,7 +164,7 @@ async function syncEverywhere(ctx, client, discordId) {
  * New roles have no permissions. Existing roles are never changed.
  * Returns { created: [names], skipped: [names], left: [names] }.
  */
-async function createMissingRoles(ctx, client, by = 'Dashboard') {
+async function createMissingRoles(ctx, client, by = 'Staff team') {
   const guild = client && client.guilds ? client.guilds.cache.get(ctx.config.serverId) : null;
   if (!guild) throw new UserError("The bot can't see your Discord server right now.");
   const me = guild.members.me;

@@ -114,7 +114,7 @@ for i, q in ipairs(saved.Questions) do
 			end
 		end
 		if #wrong >= 1 then
-			table.insert(list, { Id = type(q.Id) == "string" and q.Id or ("custom_" .. i), Category = "Dashboard", Question = q.Question, Answer = q.Answer, Wrong = wrong })
+			table.insert(list, { Id = type(q.Id) == "string" and q.Id or ("custom_" .. i), Category = "Custom", Question = q.Question, Answer = q.Answer, Wrong = wrong })
 			added = added + 1
 		end
 	end

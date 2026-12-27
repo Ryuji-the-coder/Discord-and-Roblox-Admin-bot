@@ -97,8 +97,10 @@ async function handleComponent(interaction, rootCtx) {
     }
   } catch (err) {
     const expected = err instanceof UserError || err instanceof RobloxError;
-    if (!expected) console.error(`[${addon}]`, err);
-    const payload = { embeds: [errorEmbed(expected ? err.message : err.code === 50013 ? "The bot isn't allowed to do that. Move the bot's role higher in Server Settings > Roles." : 'Something went wrong. The details are in the bot window.')], flags: MessageFlags.Ephemeral };
+    const plain = expected ? null : require('../errors').plainDiscordError(err);
+    if (plain) console.warn(`[${addon}] ${err.message}`);
+    else if (!expected) console.error(`[${addon}]`, err);
+    const payload = { embeds: [errorEmbed(expected ? err.message : err.code === 50013 ? "The bot isn't allowed to do that. Move the bot's role higher in Server Settings > Roles." : plain || 'Something went wrong. The details are in the bot window.')], flags: MessageFlags.Ephemeral };
     return (interaction.deferred || interaction.replied ? interaction.editReply(payload) : interaction.reply(payload)).catch(() => {});
   }
   return undefined;
@@ -149,6 +151,7 @@ function startPlus(ctx, client, everyRaw, { runAction } = {}) {
   installEvents(ctx, client);
   const act = runAction || require('../dashboard').runAction;
   every(30_000, 'scheduled restarts', () => game.runRestarts(ctx, client, act), false);
+  every(30_000, 'scheduled staff-only mode', () => game.runLocks(ctx, client), false);
   every(5 * 60_000, 'inactive staff', () => staff.inactiveReport(ctx, client), false);
   every(5 * 60_000, 'promotion suggestions', () => staff.promotionSuggestions(ctx, client), false);
   every(10 * 60_000, 'advent calendar', () => community.updateAdventPanel(ctx, client));
