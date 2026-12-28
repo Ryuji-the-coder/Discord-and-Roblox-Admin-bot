@@ -94,13 +94,19 @@ function setCaseHook(fn) {
   caseHook = fn;
 }
 
+/** v52: text that always fits in Discord (an entry that's too long or empty would be refused). */
+function fit(text, max) {
+  const t = String(text ?? '').trim() || '-';
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
+
 function buildLogEmbed({ action, target, by, reason, details, color = COLORS.info }) {
   const e = new EmbedBuilder()
     .setColor(color)
-    .setTitle(action)
-    .addFields({ name: 'Target', value: target, inline: true }, { name: 'By', value: by, inline: true })
+    .setTitle(fit(action, 250))
+    .addFields({ name: 'Target', value: fit(target, 1020), inline: true }, { name: 'By', value: fit(by, 1020), inline: true })
     .setTimestamp();
-  if (details) e.addFields({ name: 'Details', value: details });
+  if (details) e.addFields({ name: 'Details', value: fit(details, 1020) });
   if (reason) e.addFields({ name: 'Reason', value: safeText(reason, 300) });
   let n = null;
   try {
@@ -126,6 +132,8 @@ async function postLog(client, config, logEmbed) {
       if (!channel || typeof channel.send !== 'function') throw new Error('not a text channel');
       await channel.send({ embeds: [logEmbed] });
     } catch (err) {
+      const outbox = require('./outbox');
+      if (outbox.notAnswering(err)) outbox.keep({ kind: 'post', to: String(channelId), payload: { embeds: [logEmbed] } }, 1440); // v52.2: a ban or rank change is never missing from the log
       console.warn(`[log] Couldn't post to the log channel (${channelId}): ${err.message}`);
     }
   }

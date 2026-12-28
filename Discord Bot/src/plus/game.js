@@ -84,9 +84,12 @@ async function runRestarts(ctx, client, runAction, now = Date.now()) {
         await runAction(root, client, { action: 'gameshutdown', universeId: r.universeId, preset: r.preset, customText: r.customText, seconds: r.seconds, reason: `Scheduled restart (booked by ${r.by})` }, { name: 'Scheduled restart', perms: ['shutdown'] });
         r.ran = now;
         did.push(`restart:${r.id}`);
+        delete r.error;
       } catch (err) {
+        if (r.error !== err.message) console.warn(`[scheduled restarts] ${err.message}`);
         r.error = err.message;
-        console.warn(`[scheduled restarts] ${err.message}`);
+        // v52.2: Roblox isn't answering: try again (up to 15 minutes late). "Timed out" may have worked, so that one isn't repeated.
+        if (require('../outbox').notAnswering(err) && !/timed out/i.test(err.message)) continue;
       }
       r.done = true;
     }
@@ -102,7 +105,7 @@ async function runRestarts(ctx, client, runAction, now = Date.now()) {
 // ---------------------------------------------------------------- staff-only mode
 
 /** Locks or unlocks every game: only group ranks at or above minRank can join while locked. */
-async function setLock(ctx, client, { on, by, message = '' }) {
+async function setLock(ctx, client, { on, by, message = '', only = null }) {
   const root = C.rootOf(ctx);
   if (!root.addons.enabled('stafflock')) throw new UserError('Switch on the Staff-only mode add-on first.');
   if (!root.cloud || !root.cloud.configured) throw new UserError('Staff-only mode needs ROBLOX_API_KEY in settings.txt.');
@@ -112,17 +115,22 @@ async function setLock(ctx, client, { on, by, message = '' }) {
   const value = on ? { on: true, minRank: Number(s.minRank), groupId: Number(root.config.groupId), text, since: Math.floor(Date.now() / 1000), by: String(by || '') } : { on: false, since: Math.floor(Date.now() / 1000) };
   const { universes } = require('../extras/community');
   const problems = [];
-  for (const u of universes(root)) {
-    await root.cloud.setDataStoreValue(u, EVENTS_STORE, 'lock', value).catch((err) => problems.push(err.message));
-    await root.cloud.publish({ action: 'lock', ...value, kickNow: Boolean(on && s.kickNow) }, u).catch((err) => problems.push(err.message));
+  const missed = []; // v52.2: games that didn't get it, so the caller can say so or try them again
+  const games = only || universes(root).map(String);
+  for (const u of games) {
+    const before = problems.length;
+    await root.cloud.setDataStoreValue(u, EVENTS_STORE, 'lock', value).catch((err) => problems.push(err));
+    await root.cloud.publish({ action: 'lock', ...value, kickNow: Boolean(on && s.kickNow) }, u).catch((err) => problems.push(err));
+    if (problems.length > before) missed.push(u);
   }
-  if (problems.length && problems.length >= universes(root).length * 2) throw new UserError(`The game didn't get the message: ${problems[0]}`);
+  if (problems.length && problems.length >= games.length * 2) throw Object.assign(new UserError(`The game didn't get the message: ${problems[0].message}`), { later: problems.some((e) => require('../outbox').notAnswering(e)) });
+  if (only) return { ...value, missed }; // a second try for the games that missed it: already noted and logged
   const store = ps(root);
   store.lock = { ...value, at: Date.now() };
   store.save();
   const { postLog, buildLogEmbed } = require('../util');
   await postLog(client, root.config, buildLogEmbed({ action: on ? 'Game set to staff only' : 'Game open to everyone again', target: 'Every game', by: String(by), details: on ? `Rank ${s.minRank} and above can join.${s.kickNow ? ' Customers in the game were sent out.' : ''}` : undefined, color: on ? C.COLORS.warn : C.COLORS.ok })).catch(() => {});
-  return store.lock;
+  return { ...store.lock, missed };
 }
 
 // ---------------------------------------------------------------- v50: scheduled staff-only mode
@@ -162,22 +170,39 @@ async function runLocks(ctx, client, now = Date.now()) {
   if (!root.addons.enabled('stafflock')) return [];
   const did = [];
   for (const r of store.locks.filter((x) => !x.done && x.at <= now)) {
-    if (now - r.at > 15 * 60_000) {
-      r.missed = true; // the bot was off at that time
+    const again = Boolean(r.error || r.missing);
+    if (again && store.lock && store.lock.at > (r.lockAt || r.at)) {
+      // v52.2: someone changed it by hand (or a newer booking ran) since the first try: theirs wins
+    } else if (now - r.at > 15 * 60_000) {
+      r.missed = !r.ran; // the bot was off at that time (or Roblox didn't answer for 15 minutes)
+      if (r.error || r.missing) {
+        const { postLog, buildLogEmbed } = require('../util');
+        await postLog(client, root.config, buildLogEmbed({ action: `Booked change didn't work: ${r.on ? 'game to staff only' : 'game open to everyone'}`, target: r.missing ? `Game ${r.missing.join(', ')}` : 'Every game', by: `${r.by} (booked)`, details: `Roblox didn't answer for 15 minutes. Use /gamelock to do it now.`, color: C.COLORS.danger })).catch(() => {});
+      }
     } else {
       try {
-        await setLock(root, client, { on: r.on, by: `${r.by} (booked)`, message: r.message });
+        // v52.2: a game that didn't get it is tried again every 30 seconds (up to 15 minutes late).
+        // A booked "open to everyone" that failed used to leave the cafe shut to customers.
+        const lock = await setLock(root, client, { on: r.on, by: `${r.by} (booked)`, message: r.message, only: r.missing || null });
         r.ran = now;
-        did.push(`${r.on ? 'lock' : 'unlock'}:${r.id}`);
+        if (!r.lockAt) r.lockAt = store.lock.at;
+        if (!r.missing) did.push(`${r.on ? 'lock' : 'unlock'}:${r.id}`);
+        delete r.error;
+        if (lock.missed.length) {
+          r.missing = lock.missed;
+          continue;
+        }
+        delete r.missing;
       } catch (err) {
+        if (r.error !== err.message) console.warn(`[scheduled staff-only] ${err.message}`);
         r.error = err.message;
-        console.warn(`[scheduled staff-only] ${err.message}`);
+        if (err.later) continue;
       }
     }
     r.done = true;
     if (r.repeat !== 'none') {
       const next = nextRepeat(r, now);
-      store.locks.push({ ...r, id: newId(), at: next, ukTime: r.ukTime || C.londonParts(r.at).time, done: false, ran: undefined, error: undefined, missed: undefined, created: now });
+      store.locks.push({ ...r, id: newId(), at: next, ukTime: r.ukTime || C.londonParts(r.at).time, done: false, ran: undefined, error: undefined, missed: undefined, missing: undefined, lockAt: undefined, created: now });
     }
   }
   store.locks = store.locks.filter((r) => !r.done || r.at > now - 30 * DAY).slice(-200);

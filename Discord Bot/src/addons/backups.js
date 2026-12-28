@@ -18,6 +18,31 @@ const stamp = (now = Date.now()) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
+/**
+ * v52: folders inside data that belong in a backup too: ban evidence pictures, saved ticket chats and
+ * profile pictures. (Not "damaged" or "copies": those are only useful where they are.)
+ */
+const FOLDERS = ['evidence', 'transcripts', 'avatars'];
+
+/** Copies one folder's files. link: point at the same file instead of copying it (only for files that never change). */
+function copyFolder(from, to, { link = false } = {}) {
+  let n = 0;
+  fs.mkdirSync(to, { recursive: true });
+  for (const file of fs.readdirSync(from)) {
+    const a = path.join(from, file);
+    const b = path.join(to, file);
+    if (!fs.statSync(a).isFile() || file.endsWith('.tmp')) continue;
+    if (fs.existsSync(b) && fs.statSync(a).ino === fs.statSync(b).ino && fs.statSync(a).dev === fs.statSync(b).dev) { n += 1; continue; } // already the same file
+    if (link && !fs.existsSync(b)) {
+      try { fs.linkSync(a, b); n += 1; continue; } catch { /* another disk: copy it */ }
+    }
+    fs.copyFileSync(a, b);
+    n += 1;
+  }
+  return n;
+}
+const isDir = (p) => fs.existsSync(p) && fs.statSync(p).isDirectory();
+
 /** Copies every file in the data folder. Returns the folder it made, or null if today's is already there. */
 function backupNow({ dataDir = DATA_DIR, backupDir = BACKUP_DIR, keep = 14, now = Date.now(), force = false } = {}) {
   if (!fs.existsSync(dataDir)) return null;
@@ -29,6 +54,8 @@ function backupNow({ dataDir = DATA_DIR, backupDir = BACKUP_DIR, keep = 14, now 
     const from = path.join(dataDir, file);
     if (fs.statSync(from).isFile() && !file.endsWith('.tmp')) fs.copyFileSync(from, path.join(dest, file));
   }
+  // Evidence pictures never change, so 14 days of backups don't need 14 copies of each
+  for (const f of FOLDERS) if (isDir(path.join(dataDir, f))) copyFolder(path.join(dataDir, f), path.join(dest, f), { link: f === 'evidence' });
   prune(backupDir, keep);
   return dest;
 }
@@ -86,7 +113,11 @@ function copyOffsite(made, { icloud = false, gdrive = false, copyTo = '', keep =
     try {
       const dest = path.join(dir, path.basename(made));
       fs.mkdirSync(dest, { recursive: true });
-      for (const file of fs.readdirSync(made)) fs.copyFileSync(path.join(made, file), path.join(dest, file));
+      for (const file of fs.readdirSync(made)) {
+        const a = path.join(made, file);
+        if (isDir(a)) copyFolder(a, path.join(dest, file));
+        else fs.copyFileSync(a, path.join(dest, file));
+      }
       prune(dir, keep);
       results.push({ where, ok: true, dest });
     } catch (err) {
@@ -115,11 +146,14 @@ function restoreBackup(name, { dataDir = DATA_DIR, backupDir = BACKUP_DIR, now =
   if (fs.existsSync(dataDir)) for (const file of fs.readdirSync(dataDir)) {
     const p = path.join(dataDir, file);
     if (fs.statSync(p).isFile()) fs.copyFileSync(p, path.join(safeDir, file));
+    else if (FOLDERS.includes(file)) copyFolder(p, path.join(safeDir, file), { link: file === 'evidence' });
   }
   fs.mkdirSync(dataDir, { recursive: true });
   for (const file of fs.readdirSync(from)) {
     const p = path.join(from, file);
+    if (file.endsWith('.pid')) continue; // that process has long gone
     if (fs.statSync(p).isFile()) fs.copyFileSync(p, path.join(dataDir, file));
+    else if (FOLDERS.includes(file)) copyFolder(p, path.join(dataDir, file));
   }
   return safety;
 }

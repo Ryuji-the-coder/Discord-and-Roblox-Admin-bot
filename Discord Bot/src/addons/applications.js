@@ -126,12 +126,18 @@ async function decide(anyCtx, client, id, accept, by, note = '') {
   item.decidedAt = Date.now();
   item.note = String(note || '').slice(0, 300);
   ctx.applications.save();
+  const outbox = require('../outbox');
   const s = ctx.addons.settings('applications');
   // Role for accepted applicants
   if (accept && s.acceptRoleId && client && client.guilds) {
     const guild = client.guilds.cache.get(ctx.config.serverId);
-    const member = guild ? await guild.members.fetch(item.discordId).catch(() => null) : null;
-    if (member) await member.roles.add(s.acceptRoleId, `${item.title} accepted`).catch(() => {});
+    try {
+      const member = guild ? await guild.members.fetch(item.discordId) : null;
+      if (member) await member.roles.add(s.acceptRoleId, `${item.title} accepted`);
+    } catch (err) {
+      // v52.2: Discord isn't answering: they get the role when it is (they used to be accepted without it)
+      if (outbox.notAnswering(err)) outbox.keep({ kind: 'role', to: String(item.discordId), guildId: String(guild.id), roleId: String(s.acceptRoleId), why: `${item.title} accepted` }, 1440);
+    }
   }
   // Update the review message and tell the applicant
   if (item.channelId && item.messageId && client) {
@@ -139,12 +145,10 @@ async function decide(anyCtx, client, id, accept, by, note = '') {
     const msg = channel && channel.messages ? await channel.messages.fetch(item.messageId).catch(() => null) : null;
     if (msg) await msg.edit({ embeds: [appEmbed(item)], components: [] }).catch(() => {});
   }
-  const user = client && client.users ? await client.users.fetch(item.discordId).catch(() => null) : null;
-  if (user) {
-    await user.send(accept
+  const told = await outbox.tell(client, item.discordId, accept
       ? `🎉 Your ${item.title.toLowerCase()} was **accepted**!${item.note ? `\n${item.note}` : ''}\nA manager will be in touch with what happens next.`
-      : `Thank you for your ${item.title.toLowerCase()}. Unfortunately it wasn't accepted this time.${item.note ? `\n${item.note}` : ''}${s.cooldownDays ? `\nYou can apply again in ${s.cooldownDays} days.` : ''}`).catch(() => {});
-  }
+      : `Thank you for your ${item.title.toLowerCase()}. Unfortunately it wasn't accepted this time.${item.note ? `\n${item.note}` : ''}${s.cooldownDays ? `\nYou can apply again in ${s.cooldownDays} days.` : ''}`);
+  Object.defineProperty(item, 'dmNote', { value: told, enumerable: false, configurable: true }); // v52.2: says whether the DM really went (never saved)
   return item;
 }
 

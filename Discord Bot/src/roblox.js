@@ -63,6 +63,15 @@ function explain(status, code, apiMessage, challenged) {
   return `Roblox returned an unexpected error (HTTP ${status}).`;
 }
 
+/** The text of Roblox's answer. v52.1: a connection that drops halfway is "couldn't reach Roblox", like any other. */
+async function readBody(res) {
+  try {
+    return await res.text();
+  } catch (err) {
+    throw new RobloxError(`Couldn't reach Roblox (${err.name === 'TimeoutError' ? 'timed out' : err.message}). Check the internet connection and try again.`);
+  }
+}
+
 class RobloxClient {
   constructor({ cookie, groupId, apiKey = '', hosts = DEFAULT_HOSTS, fetchImpl = globalThis.fetch }) {
     this.cookie = cookie;
@@ -117,7 +126,7 @@ class RobloxClient {
       return this.request(method, url, { body, retryCsrf, retryRate: false });
     }
 
-    const text = await res.text();
+    const text = await readBody(res);
     let data = null;
     try {
       data = text ? JSON.parse(text) : null;
@@ -290,7 +299,7 @@ class RobloxClient {
     } catch (err) {
       throw new RobloxError(`Couldn't reach Roblox (${err.name === 'TimeoutError' ? 'timed out' : err.message}).`);
     }
-    const text = await res.text();
+    const text = await readBody(res);
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (!res.ok) {
@@ -318,7 +327,8 @@ class RobloxClient {
       } catch (err) {
         const status = Number(err && err.status) || 0;
         // 400/401/403/404: the key isn't allowed to do this (or Roblox doesn't support it): use the cookie
-        if (!status || status < 500) this.groupKey = { ok: false, checkedAt: Date.now(), error: String(err.message || err) };
+        // v52.1: Roblox being down or busy, or this person not having asked to join, says nothing about the key
+        if ([400, 401, 403, 404].includes(status) && !err.notTheKey) this.groupKey = { ok: false, checkedAt: Date.now(), error: String(err.message || err) };
       }
     }
     const out = await viaCookie();
@@ -431,7 +441,7 @@ class RobloxClient {
     const g = this.groupId;
     const data = await this.cloudRequest('GET', `/cloud/v2/groups/${g}/join-requests?maxPageSize=10&filter=${encodeURIComponent(`user == 'users/${userId}'`)}`);
     const row = data && Array.isArray(data.groupJoinRequests) ? data.groupJoinRequests[0] : null;
-    if (!row || !row.path) throw new RobloxError("That person hasn't asked to join the group.", { status: 404 });
+    if (!row || !row.path) throw Object.assign(new RobloxError("That person hasn't asked to join the group.", { status: 404 }), { notTheKey: true });
     return String(row.path).split('/').pop();
   }
 
@@ -455,7 +465,7 @@ class RobloxClient {
       this.groupKey = { ok: true, checkedAt: Date.now(), error: '' };
       return true;
     } catch (err) {
-      this.groupKey = { ok: false, checkedAt: Date.now(), error: String(err.message || err) };
+      this.groupKey = { ok: false, checkedAt: Date.now(), error: String(err.message || err), status: Number(err.status) || 0 };
       return false;
     }
   }

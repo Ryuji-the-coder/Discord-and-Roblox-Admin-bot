@@ -44,12 +44,13 @@ const linkOf = (ctx, discordId) => {
 };
 const discordOf = (ctx, robloxId) => (ctx.links && robloxId ? ctx.links.findByRoblox(Number(robloxId)) : null);
 
-/** Sends to a channel by ID. Returns the message or null. */
-async function post(client, channelId, payload) {
+/**
+ * Sends to a channel by ID. Returns the message or null.
+ * v52.2: `keep` (minutes): if Discord isn't answering, the bot keeps the post and sends it when Discord is back.
+ */
+async function post(client, channelId, payload, { keep = 0 } = {}) {
   if (!channelId || !client || !client.channels) return null;
-  const ch = await client.channels.fetch(String(channelId)).catch(() => null);
-  if (!ch || typeof ch.send !== 'function') return null;
-  const msg = await ch.send({ allowedMentions: { parse: [] }, ...payload }).catch(() => null);
+  const msg = await require('../outbox').send(client, 'post', channelId, payload, { keepMinutes: keep });
   // v46: posts into a log channel also go to the dashboard's Bot log (and any "every log" channel)
   try {
     await require('../features/botLog').afterPost(channelId, payload);
@@ -59,21 +60,30 @@ async function post(client, channelId, payload) {
   return msg;
 }
 
-/** Edits a message we posted earlier. */
-async function editPosted(client, channelId, messageId, payload) {
+/**
+ * Edits a message we posted earlier. True = done, false = it's gone (post a new one),
+ * null = Discord isn't answering, so nobody knows: leave it for next time (v52.2).
+ */
+async function editPosted(client, channelId, messageId, payload, { keep = 0 } = {}) {
   if (!channelId || !messageId || !client || !client.channels) return false;
-  const ch = await client.channels.fetch(String(channelId)).catch(() => null);
-  const msg = ch && ch.messages ? await ch.messages.fetch(String(messageId)).catch(() => null) : null;
-  if (!msg) return false;
-  return msg.edit(payload).then(() => true, () => false);
+  const outbox = require('../outbox');
+  try {
+    const ch = await client.channels.fetch(String(channelId));
+    const msg = ch && ch.messages ? await ch.messages.fetch(String(messageId)) : null;
+    if (!msg) return false;
+    await msg.edit(payload);
+    return true;
+  } catch (err) {
+    if (!outbox.notAnswering(err)) return false;
+    if (keep) outbox.keep({ kind: 'edit', to: String(channelId), messageId: String(messageId), payload }, keep);
+    return null;
+  }
 }
 
-/** DMs a Discord user. True if it arrived. */
-async function dm(client, discordId, payload) {
+/** DMs a Discord user. True if it arrived. `keep` (minutes): sent later if Discord isn't answering. */
+async function dm(client, discordId, payload, { keep = 0 } = {}) {
   if (!discordId || !client || !client.users) return false;
-  const user = await client.users.fetch(String(discordId)).catch(() => null);
-  if (!user || typeof user.send !== 'function') return false;
-  return user.send(typeof payload === 'string' ? { content: payload } : payload).then(() => true, () => false);
+  return Boolean(await require('../outbox').send(client, 'dm', discordId, payload, { keepMinutes: keep }));
 }
 
 /** Managers' channel (staff care setting), or the log channel. */
@@ -81,7 +91,7 @@ async function tellManagers(ctx, client, title, text, color = COLORS.warn) {
   const root = rootOf(ctx);
   const channelId = (root.addons && root.addons.settings('staffcare').managerChannelId) || root.config.logChannelId;
   const e = new EmbedBuilder().setColor(color).setTitle(title.slice(0, 250)).setDescription(String(text).slice(0, 4000)).setTimestamp();
-  return post(client, channelId, { embeds: [e] });
+  return post(client, channelId, { embeds: [e] }, { keep: 720 });
 }
 
 const btn = (id, label, style = ButtonStyle.Secondary, emoji = null) => {

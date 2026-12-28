@@ -37,7 +37,11 @@ async function checkRobloxAge(ctx, robloxId, now = Date.now()) {
   if (!ctx.addons || !ctx.addons.enabled('altcheck')) return;
   const min = ctx.addons.settings('altcheck').robloxDays;
   if (!min) return;
-  const u = await ctx.roblox.getUserById(robloxId).catch(() => null);
+  const u = await ctx.roblox.getUserById(robloxId).catch((err) => {
+    // v52.2: "can't check" used to let too-new accounts through
+    if (require('../outbox').notAnswering(err)) throw err;
+    return null;
+  });
   const t = u && u.created ? Date.parse(u.created) : NaN;
   if (!Number.isFinite(t)) return;
   const days = Math.floor((now - t) / DAY);

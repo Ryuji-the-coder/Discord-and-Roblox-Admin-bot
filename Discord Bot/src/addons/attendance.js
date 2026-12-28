@@ -108,9 +108,16 @@ function attendees(session, minMinutes) {
 }
 
 /** Gives cafe points: saved for the game to pick up, and the game is told straight away. */
-async function giftPoints(ctx, userId, amount, reason) {
+/** v52.2: `later`: if Roblox isn't answering, the bot keeps the points and gives them when it is (up to 3 days). */
+async function giftPoints(ctx, userId, amount, reason, { later = false } = {}) {
   const id = `${userId}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
-  await ctx.cloud.setDataStoreText(ctx.config.universeId, GIFT_STORE, id, JSON.stringify({ amount, reason: String(reason).slice(0, 80), at: Math.floor(Date.now() / 1000) }));
+  try {
+    await ctx.cloud.setDataStoreText(ctx.config.universeId, GIFT_STORE, id, JSON.stringify({ amount, reason: String(reason).slice(0, 80), at: Math.floor(Date.now() / 1000) }));
+  } catch (err) {
+    const outbox = require('../outbox');
+    if (!later || !outbox.notAnswering(err) || !outbox.keep({ kind: 'points', to: String(userId), amount, reason: String(reason).slice(0, 80) }, 3 * 1440)) throw err;
+    return id;
+  }
   await ctx.cloud.publish({ action: 'pointsgift', userId: Number(userId) }).catch(() => {});
   return id;
 }
@@ -130,7 +137,17 @@ async function awardShiftPoints(ctx, sessions) {
     if (session.host && session.host.id && !people.some((x) => x.id === Number(session.host.id))) people.push({ id: Number(session.host.id), name: session.host.name, minutes: 0 });
     for (const person of people.slice(0, 60)) {
       if (p.staffOnly) {
-        const m = await ctx.roblox.getMembership(person.id).catch(() => null);
+        let m;
+        try {
+          m = await ctx.roblox.getMembership(person.id);
+        } catch (err) {
+          // v52.2: Roblox isn't answering: check their rank and give the points later (they used to get nothing)
+          const outbox = require('../outbox');
+          const isHostToo = session.host && Number(session.host.id) === person.id;
+          const due = base + (isHostToo ? p.hostBonus : 0);
+          if (due > 0 && outbox.notAnswering(err)) outbox.keep({ kind: 'points', to: String(person.id), amount: due, reason: `${isHostToo ? 'Hosted' : 'Worked'}: ${(SESSION_TYPES[session.type] || {}).label || 'Session'}`, ranks: [a.staffMinRank, a.staffMaxRank] }, 3 * 1440);
+          continue;
+        }
         if (!m || m.rank < a.staffMinRank || m.rank > a.staffMaxRank) continue;
       }
       const isHost = session.host && Number(session.host.id) === person.id;
@@ -138,7 +155,7 @@ async function awardShiftPoints(ctx, sessions) {
       if (points <= 0) continue;
       const label = (SESSION_TYPES[session.type] || {}).label || 'Session';
       try {
-        await giftPoints(ctx, person.id, points, `${isHost ? 'Hosted' : 'Worked'}: ${label}`);
+        await giftPoints(ctx, person.id, points, `${isHost ? 'Hosted' : 'Worked'}: ${label}`, { later: true });
         const prev = given.get(person.id);
         given.set(person.id, { id: person.id, name: person.name, points: (prev ? prev.points : 0) + points });
       } catch (err) {

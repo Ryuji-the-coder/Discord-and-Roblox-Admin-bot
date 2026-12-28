@@ -147,7 +147,7 @@ const ADDONS = {
     shared: true, // one setting for every Discord server
     title: 'Daily backups',
     builtIn: true,
-    about: 'Copies the data folder (strikes, history, logins, linked accounts, slots...) into the backups folder once a day, and keeps the newest ones.',
+    about: 'Copies the data folder (strikes, history, logins, linked accounts, slots, ban evidence pictures, ticket chats...) into the backups folder once a day, and keeps the newest ones.',
     needs: '',
     commands: [],
     defaults: { keep: 14, icloud: false, gdrive: false, copyTo: '', monthlyCheck: false },
@@ -511,6 +511,31 @@ const ADDONS = {
       { key: 'failedLogins', type: 'number', min: 0, max: 100, label: 'Failed logins in an hour before telling you (0 = off)' },
     ],
   },
+  banmessages: {
+    shared: true,
+    title: 'Ban messages',
+    builtIn: true,
+    about: 'When someone is banned from the group or the game on the dashboard, the bot tells them in a Discord DM, with how long it lasts. /groupban, /grouptempban, /gameban and /ban already do this by themselves. The message never mentions the dashboard.',
+    needs: 'Only reaches people who linked their Roblox account with /verify, share a server with the bot and have their DMs open.',
+    commands: [],
+    defaults: { group: true, game: true, showReason: true, showWho: false, extra: '' },
+    fields: [
+      { key: 'group', type: 'toggle', label: 'Tell them about group bans' },
+      { key: 'game', type: 'toggle', label: 'Tell them about game bans' },
+      { key: 'showReason', type: 'toggle', label: 'Include the reason for group bans', help: 'The same as /groupban does. The reason for a game ban is always staff-only: they see your message to them instead.' },
+      { key: 'showWho', type: 'toggle', label: 'Say which staff member banned them' },
+      { key: 'extra', type: 'textarea', max: 300, label: 'Extra line at the end (optional)', help: 'For example, how to appeal.' },
+    ],
+  },
+  bulkbans: {
+    shared: true,
+    title: 'Bulk bans for staff',
+    about: 'Lets staff use the Bulk bans box on the Group & ranks page. While this is off, only the owner can use it.',
+    needs: 'Each person also needs the Bulk actions tick-box and the matching ban tick-box (Staff accounts > Edit access).',
+    commands: [],
+    defaults: {},
+    fields: [],
+  },
   gamewatch: {
     shared: true,
     title: 'Game health check',
@@ -754,7 +779,7 @@ const ADDONS = {
     defaults: { bans: true, bulk: true, shutdown: false, kicks: false, minRank: 0, ownerToo: false, discordToo: false },
     fields: [
       { key: 'bans', type: 'toggle', label: 'Group and game bans' },
-      { key: 'bulk', type: 'toggle', label: 'Bulk actions (rank many players, accept or decline every join request)' },
+      { key: 'bulk', type: 'toggle', label: 'Bulk actions (rank, ban or unban many players, accept or decline every join request)' },
       { key: 'shutdown', type: 'toggle', label: 'Restarting all game servers' },
       { key: 'kicks', type: 'toggle', label: 'Group kicks' },
       { key: 'minRank', type: 'number', min: 0, max: 254, label: 'Ranking someone to this rank number or higher (0 = off)' },
@@ -1058,6 +1083,9 @@ function clean(def, key, value) {
   }
 }
 
+/** The add-on with that name (v52: only real ones, so an odd name can't reach JavaScript's own things). */
+const defOf = (name) => (Object.prototype.hasOwnProperty.call(ADDONS, name) ? ADDONS[name] : undefined);
+
 class AddonStore {
   constructor(file = path.join(DATA_DIR, 'addons.json')) {
     this.file = file;
@@ -1070,7 +1098,7 @@ class AddonStore {
   }
 
   enabled(name) {
-    const def = ADDONS[name];
+    const def = defOf(name);
     if (!def) return false;
     const saved = this.data[name];
     if (saved && typeof saved.enabled === 'boolean') return saved.enabled;
@@ -1078,7 +1106,7 @@ class AddonStore {
   }
 
   settings(name) {
-    const def = ADDONS[name];
+    const def = defOf(name);
     if (!def) return {};
     const saved = (this.data[name] && this.data[name].settings) || {};
     return { ...JSON.parse(JSON.stringify(def.defaults)), ...saved };
@@ -1086,7 +1114,7 @@ class AddonStore {
 
   /** Changes an add-on. patch = { enabled?, settings? }. Returns { enabled, settings }. */
   update(name, { enabled, settings } = {}) {
-    const def = ADDONS[name];
+    const def = defOf(name);
     if (!def) throw new UserError('That add-on does not exist.');
     const next = this.settings(name);
     if (settings && typeof settings === 'object') {
@@ -1114,7 +1142,7 @@ class ServerAddonStore extends AddonStore {
   }
 
   enabled(name) {
-    const def = ADDONS[name];
+    const def = defOf(name);
     if (def && def.shared) return this.main.enabled(name);
     if (!def) return false;
     const saved = this.data[name];
@@ -1122,13 +1150,13 @@ class ServerAddonStore extends AddonStore {
   }
 
   settings(name) {
-    const def = ADDONS[name];
+    const def = defOf(name);
     if (def && def.shared) return this.main.settings(name);
     return super.settings(name);
   }
 
   update(name, patch) {
-    const def = ADDONS[name];
+    const def = defOf(name);
     if (def && def.shared) throw new UserError(`${def.title} is shared by all your servers. Change it with the main server picked.`);
     return super.update(name, patch);
   }

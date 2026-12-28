@@ -133,7 +133,7 @@ async function postDailySales(ctx, client, now = Date.now()) {
   const y = C.londonParts(now - DAY).date;
   const d = xs(ctx).sales.days[y] || { robux: 0, count: 0, items: {} };
   const top = Object.entries(d.items).sort((a, b) => b[1].robux - a[1].robux).slice(0, 5).map(([n, it]) => `• ${esc(n)}: ${it.count} sold, ${it.robux.toLocaleString('en-GB')} R$`);
-  await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle(`💰 Sales yesterday (${C.dayText(now - DAY)})`).setDescription(`**${d.robux.toLocaleString('en-GB')} Robux** from ${d.count} sale${d.count === 1 ? '' : 's'}.${top.length ? `\n\n${top.join('\n')}` : ''}\n\nRoblox keeps its share and holds sales as pending for a few days before they reach group funds.`)] });
+  await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle(`💰 Sales yesterday (${C.dayText(now - DAY)})`).setDescription(`**${d.robux.toLocaleString('en-GB')} Robux** from ${d.count} sale${d.count === 1 ? '' : 's'}.${top.length ? `\n\n${top.join('\n')}` : ''}\n\nRoblox keeps its share and holds sales as pending for a few days before they reach group funds.`)] }, { keep: 720 });
   return true;
 }
 
@@ -156,7 +156,7 @@ async function onRecord(ctx, client, entry, { isOwner }) {
   }
   if (!text) return null;
   const owner = typeof root.ownerDiscordId === 'function' ? root.ownerDiscordId() : null;
-  if (owner) await C.dm(client, owner, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('🔔 Owner alert').setDescription(text).setTimestamp(entry.at)] });
+  if (owner) await C.dm(client, owner, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('🔔 Owner alert').setDescription(text).setTimestamp(entry.at)] }, { keep: 1440 });
   if (root.push && root.ownerName) await root.push.notify('logins', { title: 'Dashboard change', body: text.replace(/\*\*/g, '').slice(0, 180), url: '/#adminlog' }, { allowed: (a) => String(a).toLowerCase() === String(root.ownerName()).toLowerCase() }).catch(() => {});
   return text;
 }

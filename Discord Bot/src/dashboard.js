@@ -24,6 +24,7 @@ const { getPoints } = require('./rankclaims');
 const { sendDm } = require('./notify');
 const { deviceName } = require('./features/security');
 const { DATA_DIR } = require('./listStore');
+const { writePrivate, keepDamaged } = require('./jsonFile');
 const { makeTempPassword, DashboardUsers, PERMISSIONS, PRESETS, ACTION_PERMISSION } = require('./dashboardUsers');
 const { COLORS, NO_REASON, buildLogEmbed, postLog, robloxName } = require('./util');
 const { stats, groupDetails, gamesDetails, discordDetails, moreLists, historyCsv } = require('./dashboardData');
@@ -70,7 +71,7 @@ const FILES = {
 const ACTION_LABELS = {
   promote: 'Promote', demote: 'Demote', setrank: 'Set rank', groupkick: 'Group kick', groupban: 'Group ban', grouptempban: 'Group temp ban',
   groupunban: 'Group unban', acceptjoin: 'Accept join request', declinejoin: 'Decline join request', acceptalljoin: 'Accept all join requests',
-  declinealljoin: 'Decline all join requests', bulkrank: 'Bulk rank change', gameban: 'Game ban', gameunban: 'Game unban', gamekick: 'Game kick',
+  declinealljoin: 'Decline all join requests', bulkrank: 'Bulk rank change', bulkban: 'Bulk ban', bulkunban: 'Bulk unban', gameban: 'Game ban', gameunban: 'Game unban', gamekick: 'Game kick',
   gamewarn: 'Game warning', gameannounce: 'Game announcement', gameshutdown: 'Restart servers', shout: 'Group shout', discordannounce: 'Discord announcement',
   discordpost: 'Discord post', hostsession: 'Host a session', lockchannel: 'Lock channel', unlockchannel: 'Unlock channel', slowmode: 'Slowmode', unlink: 'Unlink Discord',
   strike: 'Strike', clearstrikes: 'Clear strikes', note: 'Staff note', dm: 'Discord DM', addmod: 'Add in-game moderator', removemod: 'Remove in-game moderator',
@@ -360,11 +361,17 @@ async function list(ctx, type, params) {
   throw new UserError('Unknown list.');
 }
 
+/** v52.2: "Discord isn't answering" is said as that, not as "that channel doesn't exist". */
+function notNow(err) {
+  if (require('./outbox').notAnswering(err)) throw Object.assign(new UserError("Discord isn't answering right now. Try again in a minute."), { later: true });
+  return null;
+}
+
 /** A text channel in your Discord server, picked on the dashboard. */
 async function textChannel(ctx, client, id) {
   const channelId = str(String(id ?? ''), 25);
   if (!/^\d{15,25}$/.test(channelId)) throw new UserError('Pick a channel.');
-  const channel = client && client.channels ? await client.channels.fetch(channelId).catch(() => null) : null;
+  const channel = client && client.channels ? await client.channels.fetch(channelId).catch(notNow) : null;
   if (!channel || !channel.guild || channel.guild.id !== ctx.config.serverId || typeof channel.send !== 'function') throw new UserError("That channel isn't in your Discord server.");
   return channel;
 }
@@ -382,7 +389,7 @@ function sentWords(body) {
   return [title && `**${title}**`, words, note && !words ? `Note: ${note}` : ''].filter(Boolean).join('\n');
 }
 
-async function runAction(ctx, client, body, account = { name: 'Owner', perms: PERMISSIONS.map((p) => p.key) }) {
+async function runAction(ctx, client, body, account = { name: 'Owner', perms: PERMISSIONS.map((p) => p.key) }, { collect = null, keepLonger = false } = {}) {
   const action = str(body.action, 40);
   const reason = str(body.reason) || NO_REASON;
   const needed = ACTION_PERMISSION[action];
@@ -396,6 +403,15 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
   const undoable = (kind, data, label) => {
     const root = ctx.rootCtx || ctx;
     if (root.undo) root.undo.add(account.name, kind, data, label);
+  };
+
+  // v51: tells the player on Discord that they're banned. Bulk bans collects them instead, to send one message.
+  const banNotice = require('./features/banNotice');
+  const tellBanned = async (user, where, message = '') => {
+    const ban = { user, by, reason, message, ...where };
+    if (!collect) return banNotice.tell(ctx, client, ban);
+    collect.push(ban);
+    return '';
   };
 
   // Which game: one of ROBLOX_GAME_UNIVERSE_IDS, or empty for the main game.
@@ -419,7 +435,16 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
   const hostLabel = (h) => (h && typeof h === 'object' ? h.name : String(h));
   const publishTo = async (payload, game) => {
     if (game.id !== 'all') return ctx.cloud.publish(payload, game.id);
-    for (const id of ctx.config.gameUniverseIds || []) await ctx.cloud.publish(payload, id);
+    let got = 0;
+    for (const id of ctx.config.gameUniverseIds || []) {
+      try {
+        await ctx.cloud.publish(payload, id);
+        got += 1;
+      } catch (err) {
+        if (got) err.partly = true; // some games have it already
+        throw err;
+      }
+    }
     return undefined;
   };
 
@@ -442,7 +467,7 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
     const text = requireText(body.message, 'an announcement', 1800);
     const id = ctx.config.announcementChannelId;
     if (!id) throw new UserError(ctx.guildId ? 'Pick an announcement channel for this server first (Add-ons > Roles and channels).' : 'Set ANNOUNCEMENT_CHANNEL_ID in settings.txt first.');
-    const channel = await client.channels.fetch(id).catch(() => null);
+    const channel = await client.channels.fetch(id).catch(notNow);
     if (!channel || typeof channel.send !== 'function') throw new UserError("I can't find or post in the ANNOUNCEMENT_CHANNEL_ID channel.");
     const e = new EmbedBuilder()
       .setColor(COLORS.info)
@@ -527,6 +552,7 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
     await logAction(ctx, client, null, { action: action === 'acceptalljoin' ? 'Accepted all join requests' : 'Declined all join requests', details: `${done} of ${requests.length}`, color: action === 'acceptalljoin' ? COLORS.ok : COLORS.warn });
     return `${action === 'acceptalljoin' ? 'Accepted' : 'Declined'} ${done} of ${requests.length} join requests.${problems.length ? ` Problems: ${problems.slice(0, 5).join('; ')}` : ''}`;
   }
+  if (action === 'bulkban' || action === 'bulkunban') return require('./big/bulkBan').runAll({ ctx, client, runAction, account }, body);
   if (action === 'bulkrank') {
     if (!can(account, 'ranks')) throw new UserError("Your dashboard account doesn't have permission to change ranks.");
     const names = [...new Set(String(body.users || '').split(/[\s,;]+/).map((x) => x.trim().replace(/^@/, '')).filter(Boolean))];
@@ -650,7 +676,7 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
   }
   if (action === 'loadecide') {
     const item = await loaMod.decide(ctx, client, str(body.id, 20), body.approve === true, by);
-    return `Leave for ${item.name} ${item.status}. They've been sent a DM.`;
+    return `Leave for ${item.name} ${item.status}. ${item.dmNote}`;
   }
   if (action === 'loaend') {
     const item = await loaMod.endLeave(ctx, client, str(body.id, 20), by);
@@ -658,7 +684,7 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
   }
   if (action === 'appdecide') {
     const item = await appsMod.decide(ctx, client, str(body.id, 20), body.accept === true, by, str(body.note, 300));
-    return `Application from ${item.robloxName || item.discordTag} ${item.status}. They've been sent a DM.`;
+    return `Application from ${item.robloxName || item.discordTag} ${item.status}. ${item.dmNote}`;
   }
   if (action === 'ticketclose') {
     const item = ctx.tickets.get(str(body.id, 10));
@@ -708,7 +734,7 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
     if (what === 'gamewatch') {
       const G = require('./addons/gamewatch');
       const r = await G.runGameChecks(ctx);
-      if (r.off || r.problems.length) throw new UserError(G.summary(r)); // shows in red
+      if (r.off || r.problems.length || r.unknown.length) throw new UserError(G.summary(r)); // shows in red
       return G.summary(r);
     }
     if (what === 'health') {
@@ -759,6 +785,7 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
   if (action === 'groupban') {
     const target = await loadTarget(ctx, input);
     assertManageable(ctx, target);
+    banNotice.hold(target.user.id);
     try {
       await ctx.roblox.ban(target.user.id);
     } catch (err) {
@@ -766,26 +793,34 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
     }
     ctx.tempBans.remove(target.user.id);
     undoable('groupban', { userId: target.user.id, name: target.user.name }, `group ban for @${target.user.name}`);
+    const told = await tellBanned(target.user, { group: { until: null } });
     await logAction(ctx, client, target.user, { action: 'Banned', reason, color: COLORS.danger });
-    return `@${target.user.name} was banned from the group.`;
+    return `@${target.user.name} was banned from the group.${told}`;
   }
   if (action === 'grouptempban') {
     const hours = Number(body.tempHours);
     if (!Number.isInteger(hours) || hours < 1 || hours > 8760) throw new UserError('Pick a ban length.');
     const target = await loadTarget(ctx, input);
     assertManageable(ctx, target);
+    let wasBanned = '';
+    banNotice.hold(target.user.id);
     try {
       await ctx.roblox.ban(target.user.id);
     } catch (err) {
       const existing = err.status === 400 ? await ctx.roblox.getBan(target.user.id).catch(() => null) : null;
       if (!existing) throw err;
+      // v52.1: Bulk bans never make someone's ban shorter
+      const now = ctx.tempBans.get(target.user.id);
+      if (keepLonger && (!now || now.until > Date.now() + hours * 3_600_000)) throw new UserError(`@${target.user.name} is already banned from the group ${now ? `until ${new Date(now.until).toLocaleString('en-GB')}` : 'permanently'}, so that ban was left as it is.`);
+      wasBanned = now ? ' (They were already banned for a set time. The ban now has this end time.)' : ' (They were already banned permanently. The ban now has this end time.)';
     }
     const until = Date.now() + hours * 3_600_000;
     ctx.tempBans.set(target.user.id, { until, name: target.user.name, displayName: target.user.displayName, moderatorId: byId, moderatorTag: by, reason });
     undoable('groupban', { userId: target.user.id, name: target.user.name }, `temp ban for @${target.user.name}`);
     const lifts = new Date(until).toLocaleString('en-GB');
+    const told = await tellBanned(target.user, { group: { until } });
     await logAction(ctx, client, target.user, { action: 'Temporarily banned', details: `${hours} hours, lifts ${lifts}${target.role ? ` · was ${target.role.name} (rank ${target.role.rank})` : ''}`, reason, color: COLORS.danger });
-    return `@${target.user.name} is banned from the group until ${lifts}.`;
+    return `@${target.user.name} is banned from the group until ${lifts}.${wasBanned}${told}`;
   }
   if (action === 'acceptjoin' || action === 'declinejoin') {
     const user = await findUser(ctx, input);
@@ -809,12 +844,12 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
     const discordUser = await client.users.fetch(discordId).catch(() => null);
     const dmTitle = require('./dmTitle');
     const template = typeof body.dmTitle === 'string' ? body.dmTitle : dmTitle.savedTitle(account.name);
-    const title = dmTitle.fillTitle(template, { me: account.roblox ? account.roblox.name : account.name, player: user.name });
-    body.sentTitle = title; // for the admin log
-    const delivered = await sendDm(discordUser, { title, description: text, color: COLORS.info, timestamp: false });
-    if (delivered && typeof body.dmTitle === 'string') dmTitle.saveTitle(account.name, body.dmTitle.replace(/\s+/g, ' ').trim()); // remembered for next time
+    const from = dmTitle.forAccount(ctx, account, template, user.name); // v52.3: says who sent it. The owner's just has the message.
+    body.sentTitle = from.plain; // for the admin log
+    const delivered = await sendDm(discordUser, { title: from.title, description: text, footer: from.footer, color: COLORS.info, timestamp: false });
+    if (delivered && typeof body.dmTitle === 'string') dmTitle.saveTitle(account.name, body.dmTitle, { owner: Boolean(account.owner) }); // remembered for next time
     if (!delivered) throw new UserError(`The message couldn't be delivered. @${user.name} has direct messages switched off, or has left the server.`);
-    await logAction(ctx, client, user, { scope: 'Discord', action: 'Direct message sent', details: `${title}\n${text}`.slice(0, 900), color: COLORS.info });
+    await logAction(ctx, client, user, { scope: 'Discord', action: 'Direct message sent', details: `${from.plain ? `${from.plain}\n` : ''}${text}`.slice(0, 900), color: COLORS.info });
     return `Direct message sent to @${user.name}'s Discord account.`;
   }
   if (action === 'unlink') {
@@ -928,6 +963,10 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
       const hours = Number(body.hours);
       if (!Number.isInteger(hours) || hours < 0 || hours > 8760) throw new UserError('Pick a ban length.');
       const shown = str(body.message) || DEFAULT_BAN_MESSAGE;
+      if (keepLonger && hours > 0) {
+        const now = await ctx.cloud.getRestriction(user.id);
+        if (now && now.banned && (now.permanent || now.expiresAt > Date.now() + hours * 3_600_000)) throw new UserError(`@${user.name} is already banned from the game ${now.permanent ? 'permanently' : `until ${new Date(now.expiresAt).toLocaleString('en-GB')}`}, so that ban was left as it is.`);
+      }
       const ban = await ctx.cloud.setRestriction(user.id, {
         active: true,
         durationSeconds: hours === 0 ? null : hours * 3600,
@@ -937,7 +976,8 @@ async function runAction(ctx, client, body, account = { name: 'Owner', perms: PE
       });
       undoable('gameban', { userId: user.id, name: user.name }, `game ban for @${user.name}`);
       await logAction(ctx, client, user, { scope: 'Roblox game', action: 'Banned from the game', details: hours === 0 ? 'Permanent' : `${hours} hours`, reason, color: COLORS.danger });
-      return ban.permanent ? `@${user.name} is banned from the game permanently.` : `@${user.name} is banned until ${new Date(ban.expiresAt).toLocaleString('en-GB')}.`;
+      const told = await tellBanned(user, { game: { until: ban.permanent ? null : ban.expiresAt } }, str(body.message, 200));
+      return `${ban.permanent ? `@${user.name} is banned from the game permanently.` : `@${user.name} is banned from the game until ${new Date(ban.expiresAt).toLocaleString('en-GB')}.`}${told}`;
     }
     if (action === 'gamekick') {
       await ctx.cloud.publish({ action: 'kick', userId: Number(user.id), text: str(body.reason, 200) });
@@ -1022,9 +1062,9 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         scrubbed += 1;
       }
     }
-    if (scrubbed) fs.writeFileSync(activityFile, JSON.stringify(activity), { mode: 0o600 });
-  } catch {
-    // nothing logged yet
+    if (scrubbed) writePrivate(activityFile, JSON.stringify(activity));
+  } catch (err) {
+    if (err.code !== 'ENOENT') keepDamaged(activityFile, err.message); // v52: a damaged log is kept, not replaced
   }
   const ukWhen = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   function record(who, what, details = '', ok = true, server = '', content = '') {
@@ -1035,7 +1075,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
     if (activity.length > 20_000 || activity[0].at < Date.now() - adminLog.KEEP_DAYS * 86_400_000) activity = adminLog.trim(activity);
     try {
       fs.mkdirSync(path.dirname(activityFile), { recursive: true });
-      fs.writeFileSync(activityFile, JSON.stringify(activity), { mode: 0o600 });
+      writePrivate(activityFile, JSON.stringify(activity));
     } catch (err) {
       log.error(`Dashboard: couldn't save the activity log (${err.message}).`);
     }
@@ -1140,7 +1180,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
       const now = Date.now();
       for (const [h, sess] of sessions) if (sess.expiry < now) sessions.delete(h);
-      fs.writeFileSync(sessionFile, JSON.stringify({ sessions: Object.fromEntries(sessions) }), { mode: 0o600 });
+      writePrivate(sessionFile, JSON.stringify({ sessions: Object.fromEntries(sessions) }));
     } catch (err) {
       log.error(`Dashboard: couldn't save logins (${err.message}).`);
     }
@@ -2138,7 +2178,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         const info = ops.inspectUpdate(buf);
         const step = String(req.headers['x-update-step'] || 'check');
         if (step === 'check') {
-          return send(res, 200, { version: info.version, currentVersion: info.currentVersion, dashboardVersion: info.dashboardVersion, files: info.fileCount, needsInstall: info.needsInstall });
+          return send(res, 200, { version: info.version, older: info.older, currentVersion: info.currentVersion, dashboardVersion: info.dashboardVersion, files: info.fileCount, needsInstall: info.needsInstall });
         }
         if (!users.check(account.name, decodeURIComponent(String(req.headers['x-confirm-password'] || '')))) return send(res, 403, { error: "That password isn't right." });
         const copy = ops.applyUpdate(info);
@@ -2191,7 +2231,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         const gameName = gameInfo ? gameInfo.name : `game ${universeId}`;
         const mb = (buf.length / 1048576).toFixed(1);
         record(account.name, publish ? 'Published a game update' : 'Saved a game version', `${gameName} · place ${placeId} · version ${version ?? '?'} · ${fileName} (${mb} MB)`);
-        await postLog(client, ctx.config, buildLogEmbed({ action: publish ? 'Roblox game: new version published' : 'Roblox game: new version saved (not published)', target: `${gameName}\nPlace ${placeId}`, by: `${account.name} (dashboard)`, details: `Version ${version ?? '?'} · ${fileName} (${mb} MB)`, color: COLORS.info }));
+        await postLog(client, ctx.config, buildLogEmbed({ action: publish ? 'Roblox game: new version published' : 'Roblox game: new version saved (not published)', target: `${gameName}\nPlace ${placeId}`, by: `${account.name}`, details: `Version ${version ?? '?'} · ${fileName} (${mb} MB)`, color: COLORS.info }));
         return send(res, 200, { ok: true, version, publish, message: publish ? `Published ${gameName} (version ${version ?? '?'}). New servers start with it straight away. Players already in a server keep the old version until that server closes or you restart the servers.` : `Saved as version ${version ?? '?'} of ${gameName}, without publishing it. Players won't see it until it's published (in Studio, or here with "Publish" ticked).` });
       }
       // Evidence pictures for a player's record
@@ -2282,6 +2322,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
         const target = str(body.user, 40);
         const startedAt = Date.now();
         try {
+          if (body.action === 'bulkban' || body.action === 'bulkunban') throw new UserError('Use the Bulk bans box for that.'); // it has its own checks (/api/mod/bulkban)
           // Two-person approval add-on: big actions wait for a second person
           const neededPerm = ACTION_PERMISSION[str(body.action, 40)];
           delete body.approvedBy; // only the Approvals page sets this
@@ -2322,6 +2363,7 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
       return send(res, 404, { error: 'Not found' });
     } catch (err) {
       if (err instanceof UserError || err instanceof RobloxError) return send(res, 400, { error: plain(err.message) });
+      if (err instanceof URIError) return send(res, 400, { error: "That request wasn't written properly. Refresh the page and try again." }); // v52.2
       const plainDiscord = require('./errors').plainDiscordError(err);
       if (plainDiscord) { log.warn(`[dashboard] ${err.message}`); return send(res, 400, { error: plainDiscord }); }
       log.error('[dashboard]', err);
@@ -2369,4 +2411,4 @@ function startDashboard(ctx, client, { host = ctx.config.dashboardOnNetwork ? '0
   return server;
 }
 
-module.exports = { startDashboard, runAction, overview, lookup, list };
+module.exports = { startDashboard, runAction, overview, lookup, list, plain };

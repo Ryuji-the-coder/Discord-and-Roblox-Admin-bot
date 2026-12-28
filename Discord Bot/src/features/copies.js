@@ -18,11 +18,22 @@ const FRESH_MS = 95_000;
 function dirOf(dataDir) { return path.join(dataDir, 'copies'); }
 function me() { return `${os.hostname().replace(/[^\w.-]/g, '_')}-${process.pid}`; }
 
+/** A copy from this same computer whose process has ended. */
+function gone(o) {
+  if (!o || o.host !== os.hostname() || !Number.isInteger(o.pid) || o.pid === process.pid || process.env.BOT_IN_DOCKER === '1' || o.docker) return false;
+  try {
+    process.kill(o.pid, 0);
+    return false;
+  } catch (err) {
+    return err.code === 'ESRCH';
+  }
+}
+
 /** Writes this copy's file and returns the other copies that look alive. */
 function beat(dataDir, now = Date.now(), id = me()) {
   const dir = dirOf(dataDir);
   try { fs.mkdirSync(dir, { recursive: true }); } catch { /* fine */ }
-  const mine = { id, host: os.hostname(), pid: process.pid, folder: path.resolve(dataDir, '..'), started: beat.started || (beat.started = now), at: now, runsBy: require('../big/restart').supervisor() };
+  const mine = { id, host: os.hostname(), pid: process.pid, folder: path.resolve(dataDir, '..'), started: beat.started || (beat.started = now), at: now, runsBy: require('../big/restart').supervisor(), docker: process.env.BOT_IN_DOCKER === '1' };
   try { fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(mine)); } catch { /* read-only? */ }
   const others = [];
   let names = [];
@@ -32,7 +43,8 @@ function beat(dataDir, now = Date.now(), id = me()) {
     const file = path.join(dir, n);
     try {
       const o = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (now - Number(o.at) < FRESH_MS) others.push(o);
+      if (gone(o)) fs.rmSync(file, { force: true }); // v52: it crashed or was force-quit, so it can't be running
+      else if (now - Number(o.at) < FRESH_MS) others.push(o);
       else if (now - Number(o.at) > 24 * 3600_000) fs.rmSync(file, { force: true }); // tidy up old ones
     } catch {
       // half-written: ignore

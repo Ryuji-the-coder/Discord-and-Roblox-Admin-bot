@@ -173,7 +173,7 @@ function loadConfig(settingsPath = SETTINGS_PATH) {
   // messages (e.g. your Tailscale Funnel link). Empty = worked out automatically.
   let dashboardUrl = String(s.DASHBOARD_URL || '').trim().replace(/\/+$/, '');
   if (dashboardUrl && !/^https?:\/\/[^\s/?#]+(:\d+)?$/i.test(dashboardUrl)) {
-    problems.push('DASHBOARD_URL should be a web address like https://your-mac.your-tailnet.ts.net or http://192.168.0.72:3000 (nothing after the address).');
+    problems.push('DASHBOARD_URL should be a web address like https://your-mac.your-tailnet.ts.net or http://192.168.1.20:3000 (nothing after the address).');
     dashboardUrl = '';
   }
   if (dashboardOnNetwork && dashboardPassword && dashboardPassword.length < 12) problems.push('With DASHBOARD_ON_NETWORK=yes, DASHBOARD_PASSWORD must be at least 12 characters, because other devices can reach the login page.');

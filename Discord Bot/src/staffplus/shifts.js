@@ -205,7 +205,7 @@ async function remindDayBefore(ctx, client, now = Date.now()) {
       done.add(key);
       const d = p.discordId || (p.id ? C.discordOf(root, p.id) : null);
       const unix = Math.floor(slot.at / 1000);
-      if (d && (await C.dm(client, d, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle(`📅 Tomorrow: ${(LABEL[slot.type] || 'session').toLowerCase()}`).setDescription(`You're the **${ROLE_NAMES[p.role].toLowerCase()}** <t:${unix}:F> (<t:${unix}:R>).\nCan't make it? Use \`/shift swap\` or \`/unclaim\` so someone else can take it.`)] }))) sent += 1;
+      if (d && (await C.dm(client, d, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle(`📅 Tomorrow: ${(LABEL[slot.type] || 'session').toLowerCase()}`).setDescription(`You're the **${ROLE_NAMES[p.role].toLowerCase()}** <t:${unix}:F> (<t:${unix}:R>).\nCan't make it? Use \`/shift swap\` or \`/unclaim\` so someone else can take it.`)] }, { keep: 600 }))) sent += 1;
     }
     slot.reminded24 = [...done];
     root.schedule.save();

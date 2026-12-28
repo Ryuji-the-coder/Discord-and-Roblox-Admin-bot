@@ -10,6 +10,7 @@
  */
 
 const { ourServerIds } = require('../servers');
+const banNotice = require('../features/banNotice');
 
 const recentlyOurs = new Map(); // discordId -> time we banned/unbanned them (ignore Discord's echo)
 
@@ -51,7 +52,8 @@ function installBanSync(ctx, client) {
     if (ban ? !s.toDiscord : !s.unban) return;
     const discordId = linkedDiscord(ctx, userId);
     if (!discordId) return;
-    discordAll(ctx, client, discordId, ban, `Banned from the Roblox group (Roblox ID ${userId})`).then((results) => {
+    // v51: a ban waits until their "you've been banned" message has gone, as the bot can't message them afterwards
+    (ban ? banNotice.wait(userId) : Promise.resolve()).then(() => discordAll(ctx, client, discordId, ban, `Banned from the Roblox group (Roblox ID ${userId})`)).then((results) => {
       const bad = results.filter((r) => !r.ok);
       if (bad.length) console.warn(`Ban sync: couldn't ${ban ? 'ban' : 'unban'} Discord user ${discordId} in ${bad.map((r) => `${r.guild} (${r.error})`).join(', ')}.`);
       else if (results.length) console.log(`Ban sync: ${ban ? 'banned' : 'unbanned'} Discord user ${discordId} in ${results.map((r) => r.guild).join(' and ')}.`);

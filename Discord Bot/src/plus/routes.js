@@ -175,9 +175,9 @@ async function cafeGame(env, body, POST, reply) {
   if (op === 'lock') {
     need(env, 'shutdown');
     const on = body.on === true;
-    await require('./game').setLock(ctx, client, { on, by: account.name, message: str(body.message, 150) });
+    const lock = await require('./game').setLock(ctx, client, { on, by: account.name, message: str(body.message, 150) });
     record(account.name, on ? 'Game set to staff only' : 'Game opened to everyone', '');
-    return reply(200, { ok: true, message: on ? 'Staff-only mode is on. Only staff can join the game now.' : 'The game is open to everyone again.' });
+    return reply(200, { ok: true, message: `${on ? 'Staff-only mode is on. Only staff can join the game now.' : 'The game is open to everyone again.'}${lock.missed.length ? ` But ${lock.missed.length === 1 ? "one game didn't" : `${lock.missed.length} games didn't`} get it (Roblox isn't answering): press it again in a minute.` : ''}` });
   }
   throw new UserError('Unknown change.');
 }

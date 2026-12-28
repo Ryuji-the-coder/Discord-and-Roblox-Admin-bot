@@ -10,7 +10,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { UserError } = require('../errors');
+const { UserError, plainDiscordError } = require('../errors');
 const { DATA_DIR } = require('../listStore');
 const { bs, newId } = require('./store');
 
@@ -140,13 +140,24 @@ async function readLeaderboard(ctx) {
 async function newSeason(ctx, name, by) {
   needCloud(ctx);
   const season = { id: Date.now().toString(36), name: str(name, 40) || `Season ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`, started: Date.now(), by };
-  const before = await readLeaderboard(ctx).catch(() => ({ top: [] }));
-  await ctx.cloud.setDataStoreText(ctx.config.universeId, LEADERBOARD, 'top', JSON.stringify({ seasonId: season.id, top: [] }));
-  await pushGameConfig(ctx, 'season', { Id: season.id, Name: season.name });
   const store = bs(ctx);
+  // v52.2: the winners are read and saved before anything is cleared. If Roblox isn't answering, nothing changes.
+  const before = await readLeaderboard(ctx);
+  const old = { season: store.d.season, pastSeasons: store.d.pastSeasons };
   store.d.pastSeasons = [...(store.d.pastSeasons || []), store.d.season ? { ...store.d.season, ended: Date.now(), top: before.top.slice(0, 10) } : null].filter(Boolean).slice(-12);
   store.d.season = season;
   store.save();
+  try {
+    await ctx.cloud.setDataStoreText(ctx.config.universeId, LEADERBOARD, 'top', JSON.stringify({ seasonId: season.id, top: [] }));
+    await pushGameConfig(ctx, 'season', { Id: season.id, Name: season.name });
+  } catch (err) {
+    store.d.season = old.season;
+    store.d.pastSeasons = old.pastSeasons;
+    store.save();
+    // put the scores back on the board (best effort; it only matters if clearing it had worked)
+    if (old.season) await ctx.cloud.setDataStoreText(ctx.config.universeId, LEADERBOARD, 'top', JSON.stringify({ seasonId: old.season.id, top: before.top })).catch(() => {});
+    throw new UserError(`The new season didn't start, so the old one carries on: ${err.message}`);
+  }
   return season;
 }
 
@@ -198,7 +209,8 @@ async function cafeStats(ctx, days = 14, now = Date.now()) {
   if (!ctx.cloud || !ctx.cloud.configured) return { days: [], on: false };
   if (statsCache.value && now - statsCache.at < 5 * 60_000 && statsCache.value.days.length >= days) return statsCache.value;
   const wanted = Array.from({ length: days }, (_, i) => utcDay(now - i * DAY));
-  const read = await Promise.all(wanted.map((d) => ctx.cloud.getDataStoreText(ctx.config.universeId, CAFE_STATS, d).then((v) => [d, v], () => [d, null])));
+  let failed = 0; // v52.2: days Roblox didn't answer for (not the same as a day with no orders)
+  const read = await Promise.all(wanted.map((d) => ctx.cloud.getDataStoreText(ctx.config.universeId, CAFE_STATS, d).then((v) => [d, v], (err) => { if (require('../outbox').notAnswering(err)) failed += 1; return [d, null]; })));
   const out = [];
   for (const [day, raw] of read) {
     let v = raw;
@@ -216,8 +228,8 @@ async function cafeStats(ctx, days = 14, now = Date.now()) {
       average: rated ? Math.round((stars.reduce((s, n, i) => s + n * (i + 1), 0) / rated) * 10) / 10 : null,
     });
   }
-  const value = { on: out.some((d) => d.orders > 0 || d.rated > 0), days: out };
-  statsCache = { at: now, value };
+  const value = { on: out.some((d) => d.orders > 0 || d.rated > 0), days: out, failed };
+  if (!failed) statsCache = { at: now, value };
   return value;
 }
 
@@ -304,12 +316,13 @@ async function demotionSuggestions(ctx, { days = 30, now = Date.now() } = {}) {
 // ------------------------------------------------------------------ moderation tools
 
 const BAD_ACTIONS = /warn|kick|ban|strike|blacklist/i;
+const NOT_BAD = /un(ban|blacklist)|clear|undone|undo\b|ended|expired|lifted|removed|appeal|denied/i; // v52.2: something being taken away isn't another offence
 
 /** Players with 3 or more warnings, kicks, bans or strikes in 30 days. */
 function repeatOffenders(ctx, { min = 3, days = 30, now = Date.now() } = {}) {
   const out = [];
   for (const [userId, list] of Object.entries((ctx.history && ctx.history.data) || {})) {
-    const recent = (list || []).filter((e) => e && now - (e.at || 0) < days * DAY && BAD_ACTIONS.test(String(e.action || '')) && !/un(ban|blacklist)|cleared/i.test(String(e.action || '')));
+    const recent = (list || []).filter((e) => e && now - (e.at || 0) < days * DAY && BAD_ACTIONS.test(String(e.action || '')) && !NOT_BAD.test(String(e.action || '')));
     if (recent.length >= min) out.push({ id: Number(userId), name: recent[recent.length - 1].name || userId, count: recent.length, last: recent[recent.length - 1].at, actions: recent.slice(-5).map((e) => e.action) });
   }
   return out.sort((a, b) => b.count - a.count || b.last - a.last).slice(0, 50);
@@ -351,6 +364,7 @@ function saveEvidence(ctx, userId, name, buf, { note = '', by = '', type = '' } 
   const store = bs(ctx);
   const list = store.d.evidence[String(userId)] || [];
   list.push({ id, file, note: str(note, 300), by, at: Date.now(), name: str(name, 20), type: type || ext });
+  for (const old of list.slice(0, -50)) if (old && old.file) fs.rmSync(path.join(EVIDENCE_DIR, old.file), { force: true }); // v52: don't leave their files behind
   store.d.evidence[String(userId)] = list.slice(-50);
   store.save();
   return id;
@@ -366,7 +380,7 @@ function evidenceFile(ctx, file) {
 
 function removeEvidence(ctx, userId, id) {
   const store = bs(ctx);
-  const list = store.d.evidence[String(userId)] || [];
+  const list = Array.isArray(store.d.evidence[String(userId)]) ? store.d.evidence[String(userId)] : [];
   const item = list.find((e) => e.id === id);
   if (!item) throw new UserError('That picture is already gone.');
   fs.rmSync(path.join(EVIDENCE_DIR, item.file), { force: true });
@@ -386,9 +400,23 @@ async function syncWordFilter(ctx, client, { words, alertChannelId = '', timeout
   if (alertChannelId) actions.push({ type: 2, metadata: { channel: alertChannelId } });
   if (timeoutSeconds > 0) actions.push({ type: 3, metadata: { durationSeconds: Math.min(2_419_200, timeoutSeconds) } });
   const rules = guild.autoModerationRules;
-  let rule = store.d.wordfilter.ruleId ? await rules.fetch(store.d.wordfilter.ruleId).catch(() => null) : null;
+  let rule = null;
+  if (store.d.wordfilter.ruleId) {
+    try {
+      rule = await rules.fetch(store.d.wordfilter.ruleId);
+    } catch (err) {
+      // v52.2: only "that rule doesn't exist" means it's gone. Anything else used to make a second rule, or leave the old one on.
+      if (err.code !== 10066) throw new UserError(`The word filter wasn't changed: ${plainDiscordError(err) || "Discord isn't answering. Try again in a minute."}`);
+    }
+  }
   if (!list.length) {
-    if (rule) await rule.delete('Word filter emptied on the staff panel').catch(() => {});
+    if (rule) {
+      try {
+        await rule.delete('Word filter emptied on the staff panel');
+      } catch (err) {
+        if (err.code !== 10066) throw new UserError(`The word filter is still on: ${plainDiscordError(err) || "Discord isn't answering. Try again in a minute."}`);
+      }
+    }
     store.d.wordfilter = { words: [], ruleId: null };
     store.save();
     return 'Word filter switched off (the list is empty).';
@@ -437,17 +465,19 @@ async function dailyReport(ctx, client, now = Date.now()) {
   const store = bs(ctx);
   const today = ukDay(now);
   if (store.d.report.lastDay === today) return null;
+  const yesterday = utcDay(now - DAY);
+  const st = await cafeStats(ctx, 2, now).catch(() => ({ days: [], failed: 1 }));
+  // v52.2: Roblox isn't answering: wait for it (up to 3 hours) instead of reporting 0 orders
+  if (st.failed && uk.getHours() * 60 + uk.getMinutes() < h * 60 + m + 180) return null;
   store.d.report.lastDay = today;
   store.save();
-  const yesterday = utcDay(now - DAY);
-  const st = await cafeStats(ctx, 2, now).catch(() => ({ days: [] }));
   const day = st.days.find((d) => d.day === yesterday) || { orders: 0, hours: [], staff: {}, rated: 0, average: null };
   const sum = cafeSummary({ days: [day] });
   const counts = store.d.counts.filter((c) => utcDay(c.t) === yesterday);
   const peak = counts.reduce((mx, c) => Math.max(mx, Object.values(c.u).reduce((a, b) => a + b, 0)), 0);
   const mistakes = store.d.mistakes.filter((x) => utcDay(x.at) === yesterday).length;
   const lines = [
-    `☕ **Orders:** ${sum.orders}`,
+    `☕ **Orders:** ${st.failed ? "couldn't be read (Roblox wasn't answering)" : sum.orders}`,
     `👥 **Most players at once:** ${peak}`,
     sum.busiestHour !== null ? `⏰ **Busiest hour:** ${String(sum.busiestHour).padStart(2, '0')}:00 (UTC)` : null,
     sum.average !== null ? `⭐ **Average rating:** ${sum.average} from ${sum.rated} rating${sum.rated === 1 ? '' : 's'}` : null,
@@ -456,10 +486,7 @@ async function dailyReport(ctx, client, now = Date.now()) {
   ].filter(Boolean);
   const goals = await goalsWithProgress(ctx, now).catch(() => []);
   for (const g of goals.slice(0, 5)) lines.push(`🎯 **${g.name}:** ${g.value} / ${g.target} (${g.percent}%)`);
-  const ch = s.channelId && client ? await client.channels.fetch(s.channelId).catch(() => null) : null;
-  if (ch && typeof ch.send === 'function') {
-    await ch.send({ embeds: [{ color: 0xe8a33d, title: `Daily cafe report: ${new Date(now - DAY).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}`, description: lines.join('\n') }] }).catch((err) => console.warn('[daily report]', err.message));
-  }
+  if (s.channelId) await require('../outbox').send(client, 'post', s.channelId, { embeds: [{ color: 0xe8a33d, title: `Daily cafe report: ${new Date(now - DAY).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}`, description: lines.join('\n') }] }, { keepMinutes: 720 });
   return lines;
 }
 
@@ -468,8 +495,7 @@ async function dailyReport(ctx, client, now = Date.now()) {
 async function postAlert(ctx, client, channelId, embed) {
   const id = channelId || ctx.config.logChannelId;
   if (!id || !client) return;
-  const ch = await client.channels.fetch(id).catch(() => null);
-  if (ch && typeof ch.send === 'function') await ch.send({ embeds: [embed] }).catch((err) => console.warn('[mod alerts]', err.message));
+  await require('../outbox').send(client, 'post', id, { embeds: [embed] }, { keepMinutes: 720 });
 }
 
 async function modAlerts(ctx, client, now = Date.now()) {

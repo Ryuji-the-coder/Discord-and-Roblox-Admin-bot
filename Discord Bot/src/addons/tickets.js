@@ -78,7 +78,7 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 async function open(ctx, interaction, type) {
   if (!TYPES[type]) throw new UserError('Pick a ticket type.');
   const existing = ctx.tickets.openFor(interaction.user.id);
-  if (existing) throw new UserError(`You already have an open ticket: <#${existing.channelId}>. Close it before opening another.`);
+  if (existing && !(await closeIfGone(ctx, interaction.client, existing))) throw new UserError(`You already have an open ticket: <#${existing.channelId}>. Close it before opening another.`);
   const details = interaction.fields.getTextInputValue('details');
   const guild = interaction.guild;
   const me = guild.members.me;
@@ -123,6 +123,21 @@ async function open(ctx, interaction, type) {
   return { item, channel };
 }
 
+/** v52.1: a ticket whose channel was deleted by hand is closed, so the person can open another. Returns true if it was. */
+async function closeIfGone(ctx, client, item) {
+  if (item.channelId) {
+    if (!client || !client.channels) return false;
+    try {
+      if (await client.channels.fetch(item.channelId)) return false;
+    } catch (err) {
+      if (err.code !== 10003) return false; // Discord isn't answering, or the bot can't see it: leave it open
+    }
+  } else if (Date.now() - item.created < 5 * 60_000) return false; // its channel is being made right now
+  Object.assign(item, { status: 'closed', closedBy: 'Automatic (the channel was deleted)', closedAt: Date.now() });
+  ctx.tickets.save();
+  return true;
+}
+
 /** Can this member close the ticket? The person who opened it, or staff. */
 function canClose(ctx, interaction, item) {
   return interaction.user.id === item.discordId || hasAccess(interaction, staffRoles(ctx));
@@ -151,11 +166,17 @@ async function transcript(channel) {
 async function close(anyCtx, client, item, by) {
   const ctx = require('../servers').scopeCtx(anyCtx, item.guildId); // the server the ticket is in
   if (item.status !== 'open') throw new UserError('That ticket is already closed.');
+  const outbox = require('../outbox');
+  // v52.2: found first. If Discord isn't answering the ticket stays open, instead of "closed" with its channel left behind for good
+  const channel = item.channelId && client ? await client.channels.fetch(item.channelId).catch((err) => {
+    if (outbox.notAnswering(err)) throw new UserError("Discord isn't answering right now, so the ticket is still open. Try again in a minute.");
+    return null;
+  }) : null;
+  if (item.status !== 'open') throw new UserError('That ticket is already closed.'); // someone else closed it in that moment
   item.status = 'closed';
   item.closedBy = String(by).slice(0, 80);
   item.closedAt = Date.now();
   ctx.tickets.save();
-  const channel = item.channelId && client ? await client.channels.fetch(item.channelId).catch(() => null) : null;
   const s = ctx.addons.settings('tickets');
   const saveTo = s.transcriptChannelId || ctx.config.logChannelId;
   if (channel) {
@@ -165,8 +186,7 @@ async function close(anyCtx, client, item, by) {
       item.transcript = true;
       ctx.tickets.save();
     }
-    const dest = saveTo ? await client.channels.fetch(saveTo).catch(() => null) : null;
-    if (dest && typeof dest.send === 'function') {
+    if (saveTo) {
       const e = new EmbedBuilder()
         .setColor(COLORS.neutral)
         .setTitle(`${TYPES[item.type] ? TYPES[item.type].emoji : ''} Ticket ${item.id} closed`)
@@ -176,10 +196,13 @@ async function close(anyCtx, client, item, by) {
           { name: 'Closed by', value: item.closedBy, inline: true },
         )
         .setTimestamp();
-      await dest.send({ embeds: [e], files: [new AttachmentBuilder(Buffer.from(text || 'No messages.', 'utf8'), { name: `ticket-${item.id}.txt` })], allowedMentions: { parse: [] } }).catch(() => {});
+      await outbox.send(client, 'post', saveTo, { embeds: [e], files: [new AttachmentBuilder(Buffer.from(text || 'No messages.', 'utf8'), { name: `ticket-${item.id}.txt` })] }, { keepMinutes: 1440 });
     }
     await channel.send({ content: `Ticket closed by ${item.closedBy}. This channel will be deleted in 5 seconds.` }).catch(() => {});
-    setTimeout(() => Promise.resolve().then(() => channel.delete(`Ticket ${item.id} closed`)).catch((err) => console.warn(`[tickets] Couldn't delete the channel for ticket ${item.id}: ${err.message}`)), 5000);
+    setTimeout(() => Promise.resolve().then(() => channel.delete(`Ticket ${item.id} closed`)).catch((err) => {
+      if (outbox.notAnswering(err) && outbox.keep({ kind: 'deletechannel', to: channel.id, why: `Ticket ${item.id} closed` }, 1440)) return;
+      console.warn(`[tickets] Couldn't delete the channel for ticket ${item.id}: ${err.message}`);
+    }), 5000);
   }
   // "How did we do?" (moderation helpers add-on), not when they closed it themselves
   if (String(by) !== String(item.discordTag)) require('../staffplus/mod').askRating(ctx, client, item).catch(() => {});
@@ -190,4 +213,4 @@ function ticketRow(item) {
   return { id: item.id, type: item.type, typeText: TYPES[item.type] ? TYPES[item.type].label : item.type, discordTag: item.discordTag, details: item.details, status: item.status, channelId: item.channelId, created: item.created, closedBy: item.closedBy, closedAt: item.closedAt, guildId: item.guildId || null, transcript: Boolean(item.transcript) };
 }
 
-module.exports = { TicketStore, TYPES, buildModal, open, close, canClose, transcript, ticketRow, staffRoles };
+module.exports = { TicketStore, TYPES, buildModal, open, close, closeIfGone, canClose, transcript, ticketRow, staffRoles };

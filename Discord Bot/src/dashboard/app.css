@@ -473,8 +473,9 @@ td.bad { color: var(--bad, #e66); font-weight: 600; }
 .panic-card.pressed { background: #3a1820; border-color: #e74c3c; box-shadow: 0 0 0 2px #e74c3c55; }
 button.danger { background: #c0392b; color: #fff; border-color: #c0392b; font-weight: 700; }
 .wrap-anywhere { overflow-wrap: anywhere; word-break: break-all; }
-#bulkResults li.bad { color: var(--bad, #e66); }
-#bulkProgress progress { width: 60%; vertical-align: middle; }
+#bulkResults li.bad, #bbResults li.bad { color: var(--bad, #e66); }
+#bulkProgress progress, #bbProgress progress { width: 60%; vertical-align: middle; }
+#bbResults li { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .addon:not(.unfolded) { padding-top: .25rem; padding-bottom: .25rem; }
   .addon:not(.unfolded) .addon-head h3 { font-size: .95rem; min-height: 40px; }

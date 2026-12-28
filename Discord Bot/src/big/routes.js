@@ -253,7 +253,7 @@ async function modMass(env, body, POST, reply) {
   const results = [];
   for (const user of names) {
     try {
-      const msg = await env.runAction(env.ctx, env.client, { action, user, reason, hours: Number(body.hours) || 0, message: str(body.message, 200) }, env.account);
+      const msg = await env.runAction(env.ctx, env.client, { action, user, reason, hours: Number(body.hours) || 0, message: str(body.message, 200) }, env.account, { keepLonger: true }); // v52.2: never shortens a longer ban
       results.push({ user, ok: true, text: msg });
     } catch (err) {
       results.push({ user, ok: false, text: err.message });
@@ -263,6 +263,37 @@ async function modMass(env, body, POST, reply) {
   const done = results.filter((r) => r.ok).length;
   env.record(env.account.name, 'Mass action', `${MASS[action]}: ${done} of ${names.length} done`);
   return reply(200, { ok: true, results, message: `${MASS[action]}: ${done} of ${names.length} done.` });
+}
+
+/**
+ * v51: Bulk bans. Does a couple of players per request and returns the names still to do, so the page
+ * can show progress and a long list never times out on a phone.
+ */
+async function modBulkBan(env, body, POST, reply) {
+  const B = require('./bulkBan');
+  const { ctx, account } = env;
+  if (!POST) {
+    const list = Object.entries(B.WHAT).filter(([, def]) => { try { B.assertAllowed(ctx, account, def); return true; } catch { return false; } });
+    return reply(200, { what: Object.fromEntries(list.map(([k, d]) => [k, { label: d.label, ban: Boolean(d.ban), group: Boolean(d.group), game: Boolean(d.game) }])), lengths: B.LENGTHS, max: B.MAX, tells: ctx.addons.enabled('banmessages'), showsReason: ctx.addons.settings('banmessages').showReason === true && ctx.addons.settings('banmessages').group === true });
+  }
+  const o = B.parse(body);
+  B.assertAllowed(ctx, account, o.def);
+  const action = B.actionOf(o.def);
+  const S = require('../plus/safety');
+  if (S.needsSecond(ctx, account, { action })) {
+    const summary = B.summaryOf(o);
+    S.requestApproval(ctx, account, { action, what: o.what, users: o.names.join('\n'), hours: o.hours, reason: o.reason, message: o.message, tell: o.tell }, summary, 'bulk');
+    env.record(account.name, 'Asked for approval', summary);
+    return reply(200, { ok: true, waiting: true, results: [], left: [], message: "This needs a second person to approve it. It's waiting on the Approvals page (it runs out in 24 hours)." });
+  }
+  const now = o.names.slice(0, 2);
+  const results = [];
+  for (const n of now) {
+    const r = await B.runOne(env, o, n);
+    results.push({ user: r.user, input: n, ok: r.ok, text: r.text });
+    env.record(account.name, o.def.ban ? 'Bulk ban' : 'Bulk unban', `${o.def.label}: ${r.user}: ${r.text}${o.reason ? ` · Reason: ${o.reason}` : ''}`, r.ok);
+  }
+  return reply(200, { ok: true, results, left: o.names.slice(now.length) });
 }
 
 async function modWordFilter(env, body, POST, reply) {
@@ -361,7 +392,7 @@ async function cafeReport(env, body, POST, reply) {
   store.d.report.lastDay = '';
   store.save();
   const lines = await F.dailyReport(env.ctx, env.client, Date.now() + (env.ctx.addons.settings('dailyreport').time ? 0 : 0));
-  return reply(200, { ok: true, message: lines ? 'Posted yesterday\'s report.' : 'Not posted yet: it posts after the time set in the add-on.' });
+  return reply(200, { ok: true, message: lines ? 'Posted yesterday\'s report.' : 'Not posted yet: it posts after the time set in the add-on, once Roblox is answering.' });
 }
 
 module.exports = {
@@ -383,6 +414,7 @@ module.exports = {
   '/api/mod/evidence': modEvidence,
   '/api/mod/offenders': modOffenders,
   '/api/mod/mass': modMass,
+  '/api/mod/bulkban': modBulkBan,
   '/api/mod/wordfilter': modWordFilter,
   '/api/embed': embed,
   '/api/cafe/stats': cafeStats,

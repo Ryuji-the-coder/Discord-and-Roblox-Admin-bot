@@ -54,8 +54,8 @@ function caseEmbed(c) {
 // ---------------------------------------------------------------- two-person approval
 
 const RISKY = {
-  bans: { label: 'Group and game bans', actions: ['groupban', 'grouptempban', 'gameban'] },
-  bulk: { label: 'Bulk actions', actions: ['bulkrank', 'acceptalljoin', 'declinealljoin'] },
+  bans: { label: 'Group and game bans', actions: ['groupban', 'grouptempban', 'gameban', 'bulkban'] },
+  bulk: { label: 'Bulk actions', actions: ['bulkrank', 'acceptalljoin', 'declinealljoin', 'bulkban', 'bulkunban'] },
   shutdown: { label: 'Restarting all game servers', actions: ['gameshutdown'] },
   kicks: { label: 'Group kicks', actions: ['groupkick'] },
 };
@@ -82,6 +82,15 @@ function requestApproval(ctx, account, body, summary, perm) {
   store.save();
   require('../features').notifyStaff(C.rootOf(ctx), 'approvals', { title: 'Needs your approval', body: `${account.name}: ${item.summary}`, url: '/#approvals' });
   return item;
+}
+
+/** v52: call at start. An approval the bot was in the middle of when it stopped goes back on the list, instead of vanishing. */
+function recoverApprovals(ctx) {
+  const store = ps(ctx);
+  const stuck = store.approvals.filter((a) => a.status === 'running');
+  for (const a of stuck) a.status = 'waiting';
+  if (stuck.length) store.save();
+  return stuck.length;
 }
 
 function expireApprovals(ctx, now = Date.now()) {
@@ -193,4 +202,4 @@ async function checkComputer(ctx, client, { now = Date.now(), disk = null, start
   return sent;
 }
 
-module.exports = { caseFor, installCases, getCase, findCases, caseEmbed, CASE_WORTHY, RISKY, needsSecond, requestApproval, expireApprovals, installLinkHistory, checkReverify, recordStart, checkComputer, diskFree };
+module.exports = { caseFor, installCases, getCase, findCases, caseEmbed, CASE_WORTHY, RISKY, needsSecond, requestApproval, expireApprovals, recoverApprovals, installLinkHistory, checkReverify, recordStart, checkComputer, diskFree };

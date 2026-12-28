@@ -4,6 +4,7 @@ const { SlashCommandBuilder, InteractionContextType } = require('discord.js');
 const { loadTarget, assertManageable, record } = require('../../robloxActions');
 const { COLORS, NO_REASON, confirm, embed, robloxName, safeText } = require('../../util');
 const { modName, notifyOption, addNotifyOption } = require('../../notify');
+const banNotice = require('../../features/banNotice');
 
 module.exports = {
   access: 'groupmod',
@@ -32,6 +33,7 @@ module.exports = {
     if (!(await confirm(interaction, { embed: prompt, confirmLabel: 'Ban from group' }))) return;
 
     let madePermanent = false;
+    banNotice.hold(user.id); // Ban sync waits until they've had their message
     try {
       await ctx.roblox.ban(user.id);
     } catch (err) {
@@ -51,6 +53,7 @@ module.exports = {
       fields: [{ name: 'Reason', value: reason }],
       color: COLORS.danger,
     }, { ctx, robloxUserId: user.id });
+    banNotice.release(user.id);
     if (dm) result.addFields({ name: 'Direct message', value: dm });
     await interaction.editReply({ embeds: [result], components: [] });
 

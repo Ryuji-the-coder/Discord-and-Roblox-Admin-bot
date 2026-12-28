@@ -91,6 +91,7 @@
   }
 
   let updFile = null;
+  let updOlder = ''; // v52.1: a warning when the file is older than what's installed
   async function sendUpdate(step, password = '') {
     const headers = { 'Content-Type': 'application/octet-stream', 'X-Dashboard': '1', 'X-Update-Step': step };
     if (password) headers['X-Confirm-Password'] = encodeURIComponent(password);
@@ -147,13 +148,15 @@
       $('updInfo').textContent = 'Checking the file…';
       try {
         const r = await sendUpdate('check');
-        $('updInfo').textContent = `This is version ${r.version || '?'}${r.dashboardVersion ? ` (dashboard ${r.dashboardVersion})` : ''}. You have ${r.currentVersion || '?'}. ${r.files} files.${r.needsInstall ? ' It needs new packages, which are installed for you (this can take a few minutes).' : ''}`;
+        updOlder = r.older ? `This is version ${r.version}, which is OLDER than the one you have (${r.currentVersion}). Installing it takes away newer features and fixes.` : '';
+        $('updInfo').textContent = `${updOlder ? `⚠️ ${updOlder} ` : ''}This is version ${r.version || '?'}${r.dashboardVersion ? ` (dashboard ${r.dashboardVersion})` : ''}. You have ${r.currentVersion || '?'}. ${r.files} files.${r.needsInstall ? ' It needs new packages, which are installed for you (this can take a few minutes).' : ''}`;
         $('updGo').hidden = false;
       } catch (err) {
         $('updInfo').textContent = err.message;
       }
     });
     $('updApply').addEventListener('click', (e) => {
+      if (updOlder && !confirm(`${updOlder}\n\nInstall it anyway?`)) return;
       const pw = prompt('Type your password to install the update:');
       if (!pw) return;
       busy(e.target, async () => { const r = await sendUpdate('apply', pw); toast(r.message, true); waitForRestart(r.version || ''); });
@@ -554,6 +557,109 @@
     $('maAction').replaceChildren(...Object.entries(r.actions).map(([k, v]) => { const o = el('option', v); o.value = k; return o; }));
   }
 
+  // ---------------------------------------------------------------- Bulk bans (Group & ranks page, v51)
+
+  let bb = null; // what this account may do, from the server
+  let bbStop = false;
+  let bbRunning = false;
+  const bbNames = () => {
+    const seen = new Map();
+    for (const n of $('bbUsers').value.split(/[\s,;]+/).map((x) => x.replace(/^@/, '')).filter(Boolean)) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+    return [...seen.values()];
+  };
+
+  function bbUi() {
+    const d = bb && bb.what[$('bbWhat').value];
+    if (!d) return;
+    $('bbHoursBox').hidden = !d.ban;
+    $('bbMessageBox').hidden = !d.ban;
+    $('bbTellBox').hidden = !d.ban || !bb.tells;
+    $('bbReasonLabel').textContent = !d.ban ? 'Reason (optional, goes in the log)' : d.group && bb.tells && bb.showsReason && $('bbTell').checked ? 'Reason (goes in the log and in their Discord message)' : 'Reason (goes in the log)';
+    $('bbGo').textContent = d.ban ? 'Ban everyone listed' : 'Unban everyone listed';
+    $('bbGo').className = d.ban ? 'danger' : 'primary';
+  }
+
+  async function loadBulkBans() {
+    bb = await api('/api/mod/bulkban');
+    const allowed = Object.keys(bb.what).length > 0;
+    $('bbCard').dataset.perm = allowed ? 'owner bulk' : 'owner';
+    $('bbCard').hidden = !allowed;
+    if (!allowed) return;
+    const was = $('bbWhat').value;
+    $('bbWhat').replaceChildren(...Object.entries(bb.what).map(([k, d]) => { const o = el('option', d.label); o.value = k; return o; }));
+    if (bb.what[was]) $('bbWhat').value = was;
+    bbUi();
+  }
+
+  async function runBulkBans() {
+    const names = bbNames();
+    const what = $('bbWhat').value;
+    const d = bb.what[what];
+    if (!names.length) return toast('Type at least one username.', false);
+    if (names.length > bb.max) return toast(`Up to ${bb.max} players at a time.`, false);
+    const reason = $('bbReason').value.trim();
+    if (d.ban && !reason) return toast('Fill in the reason. It goes in the log for each player.', false);
+    const who = `${names.length} player${names.length === 1 ? '' : 's'}`;
+    const length = d.ban ? ` (${$('bbHours').selectedOptions[0].textContent.toLowerCase()})` : '';
+    if (!window.confirm(`${d.label}${length}: ${who}?\n\n${names.slice(0, 15).join('\n')}${names.length > 15 ? `\nand ${names.length - 15} more` : ''}`)) return undefined;
+    const send = { what, hours: Number($('bbHours').value), reason, message: $('bbMessage').value, tell: $('bbTell').checked };
+    const failed = [];
+    let left = names;
+    let ok = 0;
+    bbRunning = true;
+    bbStop = false;
+    $('bbGo').disabled = true;
+    $('bbStop').hidden = false;
+    $('bbStop').disabled = false;
+    $('bbProgress').hidden = false;
+    $('bbBar').max = names.length;
+    $('bbBar').value = 0;
+    $('bbCount').textContent = `0 of ${names.length}…`;
+    $('bbResults').replaceChildren();
+    try {
+      while (left.length && !bbStop) {
+        const r = await post('/api/mod/bulkban', { ...send, users: left.join('\n') });
+        if (r.waiting) {
+          $('bbUsers').value = '';
+          $('bbProgress').hidden = true;
+          toast(r.message, true);
+          return undefined;
+        }
+        for (const x of r.results) {
+          if (x.ok) ok += 1;
+          else failed.push(x.input);
+          $('bbResults').append(el('li', `${x.ok ? '✅' : '❌'} ${x.text.startsWith(x.user) ? '' : `${x.user}: `}${x.text}`, x.ok ? '' : 'bad'));
+        }
+        left = r.left;
+        $('bbBar').value = names.length - left.length;
+        $('bbCount').textContent = `${names.length - left.length} of ${names.length}…`;
+      }
+    } catch (err) {
+      fail(err);
+      $('bbResults').append(el('li', `❌ Stopped: ${err.message} The last player or two may still have been done, so check the Bot log before trying again.`, 'bad'));
+    } finally {
+      bbRunning = false;
+      $('bbGo').disabled = false;
+      $('bbStop').hidden = true;
+    }
+    if ($('bbProgress').hidden) return undefined;
+    // Anyone it didn't work for (or wasn't reached) stays in the box, ready to try again
+    $('bbUsers').value = [...failed, ...left].join('\n');
+    const others = failed.length + left.length;
+    const note = others ? ` The other ${others === 1 ? 'one is' : `${others} are`} still in the box.` : '';
+    $('bbCount').textContent = `${left.length ? 'Stopped' : 'Done'}: ${ok} of ${names.length} worked.${note}`;
+    toast(`${d.label}: ${ok} of ${names.length} worked.`, ok === names.length);
+    return undefined;
+  }
+
+  function wireBulkBans() {
+    $('bbWhat').addEventListener('change', bbUi);
+    $('bbTell').addEventListener('change', bbUi);
+    $('bbGo').addEventListener('click', runBulkBans);
+    $('bbStop').addEventListener('click', () => { bbStop = true; $('bbStop').disabled = true; });
+    window.addEventListener('beforeunload', (e) => { if (bbRunning) e.preventDefault(); });
+  }
+
   // ---------------------------------------------------------------- Evidence (player page)
 
   let evUser = null;
@@ -776,6 +882,10 @@
       hbPages = r.pages;
       drawHandbook();
       await loadFeedback();
+    }
+    if (page === 'group' && (can('owner') || can('bulk'))) {
+      if (!loaded.has('group')) { loaded.add('group'); wireBulkBans(); }
+      if (!bbRunning) await loadBulkBans();
     }
     if (page === 'moderation') {
       if (!loaded.has('moderation')) { loaded.add('moderation'); wireModeration(); }

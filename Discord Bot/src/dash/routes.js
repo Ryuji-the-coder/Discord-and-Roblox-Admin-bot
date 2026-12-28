@@ -516,7 +516,7 @@ const COMMENT_PERMS = { appeal: ['lists', 'gameban', 'groupban', 'discordtools']
 async function comments(env, body, POST, reply) {
   const q = env.url.searchParams;
   const kind = str(POST ? body.kind : q.get('kind'), 10);
-  if (!COMMENT_PERMS[kind]) throw new UserError('Unknown kind.');
+  if (!Object.prototype.hasOwnProperty.call(COMMENT_PERMS, kind)) throw new UserError('Unknown kind.');
   need(env, ...COMMENT_PERMS[kind]);
   const ex = env.extras;
   if (!POST) {

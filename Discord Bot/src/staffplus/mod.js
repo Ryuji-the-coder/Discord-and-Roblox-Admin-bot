@@ -91,7 +91,7 @@ async function sendDigest(ctx, client, now = Date.now(), force = false) {
   }
   const e = new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('☕ Your daily cafe digest').setDescription(digestText(ctx, now)).setFooter({ text: 'The last 24 hours' }).setTimestamp(now);
   let sent = 0;
-  for (const id of ids.slice(0, 10)) if (await C.dm(client, id, { embeds: [e] })) sent += 1;
+  for (const id of ids.slice(0, 10)) if (await C.dm(client, id, { embeds: [e] }, { keep: 720 })) sent += 1;
   return sent;
 }
 

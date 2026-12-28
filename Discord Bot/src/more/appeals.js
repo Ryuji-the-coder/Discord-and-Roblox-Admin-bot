@@ -161,9 +161,17 @@ async function liftBan(ctx, client, a) {
     return 'Unbanned from the game.';
   }
   if (a.type === 'group') {
-    await root.roblox.unban(a.robloxId);
+    let already = false;
+    try {
+      await root.roblox.unban(a.robloxId);
+    } catch (err) {
+      // v52.1: already unbanned (this used to stop the appeal being accepted)
+      if (err.status !== 400 && err.status !== 404) throw err;
+      if (await root.roblox.getBan(a.robloxId)) throw err;
+      already = true;
+    }
     if (root.tempBans) root.tempBans.remove(a.robloxId);
-    return 'Unbanned from the group.';
+    return already ? 'They were already unbanned from the group.' : 'Unbanned from the group.';
   }
   const guilds = await discordBans(ctx, client, a.discordId);
   for (const g of guilds) await g.bans.remove(a.discordId, `Ban appeal #${a.id} accepted`);
@@ -219,7 +227,7 @@ async function ensurePanel(ctx, client) {
   const b = store.boards.appealPanel || {};
   if (b.messageId && b.channelId === s.panelChannelId && b.types === key) {
     const still = await C.editPosted(client, b.channelId, b.messageId, panelPayload(types));
-    if (still) return b.messageId;
+    if (still || still === null) return b.messageId; // null = Discord isn't answering (v52.2: that used to post a second panel)
   }
   const msg = await C.post(client, s.panelChannelId, panelPayload(types));
   if (!msg) return null;

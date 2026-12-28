@@ -62,6 +62,15 @@ function normalise(restriction) {
   };
 }
 
+/** The text of Roblox's answer. v52.1: a connection that drops halfway is "couldn't reach Roblox", like any other. */
+async function readBody(res) {
+  try {
+    return await res.text();
+  } catch (err) {
+    throw new OpenCloudError(`Couldn't reach Roblox (${err.name === 'TimeoutError' ? 'timed out' : err.message}). Check the internet connection and try again.`);
+  }
+}
+
 class OpenCloudClient {
   constructor({ apiKey, universeId, base = DEFAULT_BASE, fetchImpl = globalThis.fetch }) {
     this.apiKey = apiKey || '';
@@ -90,7 +99,7 @@ class OpenCloudClient {
       throw new OpenCloudError(`Couldn't reach Roblox (${err.name === 'TimeoutError' ? 'timed out' : err.message}). Check the internet connection and try again.`);
     }
 
-    const text = await res.text();
+    const text = await readBody(res);
     let data = null;
     try {
       data = text ? JSON.parse(text) : null;
@@ -130,7 +139,7 @@ class OpenCloudClient {
     } catch (err) {
       throw new OpenCloudError(`Couldn't reach Roblox (${err.name === 'TimeoutError' ? 'timed out' : err.message}). Check the internet connection and try again.`);
     }
-    const text = await res.text();
+    const text = await readBody(res);
     let data = null;
     try {
       data = text ? JSON.parse(text) : null;

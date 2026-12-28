@@ -19,13 +19,15 @@ function serverName(interaction) {
  * Sends a DM to a Discord user or member.
  * Returns true if it was delivered, false if it could not be (DMs closed, a bot,
  * or someone the bot shares no server with). Never throws.
+ * title: leave it out for a message with no title.
  * fields: [{ name, value, raw }]  (raw = keep the text's own formatting)
  */
 async function sendDm(target, { title, description, fields = [], color = COLORS.warn, footer, timestamp = true }) {
   if (!target || typeof target.send !== 'function') return false;
   if (target.bot || (target.user && target.user.bot)) return false;
 
-  const e = new EmbedBuilder().setColor(color).setTitle(String(title).slice(0, 250));
+  const e = new EmbedBuilder().setColor(color);
+  if (title) e.setTitle(String(title).slice(0, 250));
   if (timestamp) e.setTimestamp();
   if (description) e.setDescription(String(description).slice(0, 4000));
   for (const field of fields) {

@@ -220,7 +220,7 @@ async function checkBurnout(ctx, client, now = Date.now()) {
     if (!store.once(`burnout:${id}:${week}`)) continue;
     flagged.push({ id, name, why });
     const discordId = C.discordOf(root, id);
-    await C.dm(client, discordId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('Thank you for all your work 💙').setDescription(`You've worked ${why.join(' and ')}. That's amazing, but please remember to take breaks too. The cafe will still be here tomorrow! If you need time off, \`/loa request\` is there for you.`)] });
+    await C.dm(client, discordId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('Thank you for all your work 💙').setDescription(`You've worked ${why.join(' and ')}. That's amazing, but please remember to take breaks too. The cafe will still be here tomorrow! If you need time off, \`/loa request\` is there for you.`)] }, { keep: 1440 });
     await C.tellManagers(ctx, client, `Burnout check: ${name}`, `**${esc(name)}** has worked ${why.join(' and ')}. They've had a friendly DM about taking breaks. Maybe check in with them too.`, C.COLORS.info);
   }
   return flagged;
@@ -291,7 +291,8 @@ async function checkAnniversaries(ctx, client, now = Date.now()) {
     if (!since) continue;
     const s = C.londonParts(since);
     let months = (today.y - s.y) * 12 + (today.m - s.m);
-    if (today.d !== s.d || months <= 0) continue;
+    const lastDay = new Date(Date.UTC(today.y, today.m, 0)).getUTCDate(); // v52.2: joined on the 31st? In a shorter month it's the last day
+    if (today.d !== Math.min(s.d, lastDay) || months <= 0) continue;
     if (!(months === 1 || months === 3 || months === 6 || months % 12 === 0)) continue;
     if (!store.once(`anniv:${k}:${months}`)) continue;
     const words = months % 12 === 0 ? plural(months / 12, 'year') : plural(months, 'month');
@@ -300,7 +301,7 @@ async function checkAnniversaries(ctx, client, now = Date.now()) {
     await C.post(client, channelId, {
       content: `🎉 Happy **${words}** on the staff team, ${d ? `<@${d}>` : `**${esc(r.name)}**`}! Thank you for everything you do at the cafe.`,
       allowedMentions: { users: d ? [d] : [], parse: [] },
-    });
+    }, { keep: 720 });
   }
   return out;
 }

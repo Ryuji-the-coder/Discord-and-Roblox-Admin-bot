@@ -2,7 +2,7 @@
 
 /** Live player count, game update posts, giveaways, invite tracker, birthdays, reviews, milestones and booster perks. */
 
-const { UserError } = require('../errors');
+const { UserError, findMember } = require('../errors');
 const C = require('../staffplus/common');
 const { xs, newId } = require('./store');
 
@@ -55,7 +55,7 @@ async function checkGameUpdates(rootCtx, client, sctxs) {
       if (!sctx.addons.enabled('gameupdates')) continue;
       const s = sctx.addons.settings('gameupdates');
       const e = new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle(`🆕 ${g.name} has been updated`.slice(0, 250)).setDescription(`${esc(s.message)}${url ? `\n\n[Play now](${url})` : ''}`).setTimestamp(Date.parse(g.updated) || Date.now());
-      await C.post(client, s.channelId, { content: s.ping ? `<@&${s.ping}>` : undefined, embeds: [e], allowedMentions: { roles: s.ping ? [s.ping] : [], parse: [] } });
+      await C.post(client, s.channelId, { content: s.ping ? `<@&${s.ping}>` : undefined, embeds: [e], allowedMentions: { roles: s.ping ? [s.ping] : [], parse: [] } }, { keep: 720 });
     }
   }
   store.save();
@@ -136,7 +136,8 @@ async function endGiveaway(ctx, client, g, { reroll = false } = {}) {
   let pool = g.entrants;
   if (guild && guild.members) {
     const still = [];
-    for (const id of g.entrants) if (await guild.members.fetch(id).catch(() => null)) still.push(id);
+    // v52.1: only leave out people Discord says have left. If Discord isn't answering, they stay in the draw.
+    for (const id of g.entrants) if (await findMember(guild, id).catch(() => true)) still.push(id);
     pool = still;
   }
   // A re-draw picks new winners, never the same people again
@@ -145,9 +146,9 @@ async function endGiveaway(ctx, client, g, { reroll = false } = {}) {
   g.winnerIds = draw(pool, g.winners, before);
   g.ended = true;
   xs(ctx).save();
-  await C.editPosted(client, g.channelId, g.messageId, giveawayMessage(g));
+  await C.editPosted(client, g.channelId, g.messageId, giveawayMessage(g), { keep: 1440 });
   if (g.winnerIds.length) {
-    await C.post(client, g.channelId, { content: `🎉 Congratulations ${g.winnerIds.map((id) => `<@${id}>`).join(', ')}! You won **${esc(g.prize)}**.${reroll ? ' (re-drawn)' : ''} A staff member will be in touch.`, allowedMentions: { users: g.winnerIds, parse: [] } });
+    await C.post(client, g.channelId, { content: `🎉 Congratulations ${g.winnerIds.map((id) => `<@${id}>`).join(', ')}! You won **${esc(g.prize)}**.${reroll ? ' (re-drawn)' : ''} A staff member will be in touch.`, allowedMentions: { users: g.winnerIds, parse: [] } }, { keep: 1440 });
   }
   return g.winnerIds;
 }
@@ -261,6 +262,20 @@ function upcomingBirthdays(ctx, guildMemberIds, now = Date.now(), days = 30) {
   return out;
 }
 
+/** Gives the birthday role. Returns the people to try again because Discord wasn't answering. */
+async function giveRole(guild, ids, roleId) {
+  const again = [];
+  for (const id of ids) {
+    try {
+      const m = await findMember(guild, id);
+      if (m) await m.roles.add(roleId, 'Birthday');
+    } catch (err) {
+      if (require('../outbox').notAnswering(err)) again.push(id);
+    }
+  }
+  return again;
+}
+
 async function postBirthdays(ctx, client, now = Date.now()) {
   if (!ctx.addons.enabled('birthdays')) return [];
   const s = ctx.addons.settings('birthdays');
@@ -271,27 +286,40 @@ async function postBirthdays(ctx, client, now = Date.now()) {
   // Take yesterday's birthday role away
   const roles = store.birthdayRoles[guildId];
   if (roles && roles.date !== t.date && guild) {
+    const left = []; // v52.1: Discord didn't answer: try these again next time
     for (const id of roles.given) {
-      const m = await guild.members.fetch(id).catch(() => null);
-      if (m && s.roleId) await m.roles.remove(s.roleId, 'Birthday over').catch(() => {});
+      try {
+        const m = await findMember(guild, id);
+        if (m && s.roleId) await m.roles.remove(s.roleId, 'Birthday over');
+      } catch (err) {
+        if (err.code !== 10011 && err.code !== 50013) left.push(id);
+      }
     }
-    delete store.birthdayRoles[guildId];
-    store.save();
+    if (left.length) store.birthdayRoles[guildId] = { date: roles.date, given: left };
+    else delete store.birthdayRoles[guildId];
+    if (left.length !== roles.given.length) store.save();
+  }
+  // v52.2: birthday roles Discord didn't take the first time
+  const wait = store.birthdayRoles[guildId];
+  if (wait && wait.date === t.date && (wait.todo || []).length && guild && s.roleId) {
+    const todo = await giveRole(guild, wait.todo, s.roleId);
+    if (todo.length !== wait.todo.length) {
+      wait.todo = todo;
+      store.save();
+    }
   }
   if (t.time < s.time || !store.once(`bday:${guildId}:${t.date}`)) return [];
   const ids = [];
   for (const id of birthdaysOn(ctx, t.y, t.m, t.d)) {
-    if (guild && !(await guild.members.fetch(id).catch(() => null))) continue;
+    if (guild && !(await findMember(guild, id).catch(() => true))) continue;
     ids.push(id);
   }
   if (!ids.length) return [];
-  await C.post(client, s.channelId, { content: `🎂 Happy birthday ${ids.map((id) => `<@${id}>`).join(', ')}! Have a wonderful day from everyone here. ☕`, allowedMentions: { users: ids, parse: [] } });
+  await C.post(client, s.channelId, { content: `🎂 Happy birthday ${ids.map((id) => `<@${id}>`).join(', ')}! Have a wonderful day from everyone here. ☕`, allowedMentions: { users: ids, parse: [] } }, { keep: 600 });
   if (s.roleId && guild) {
-    for (const id of ids) {
-      const m = await guild.members.fetch(id).catch(() => null);
-      if (m) await m.roles.add(s.roleId, 'Birthday').catch(() => {});
-    }
-    store.birthdayRoles[guildId] = { date: t.date, given: ids };
+    const todo = await giveRole(guild, ids, s.roleId);
+    const waiting = store.birthdayRoles[guildId] ? store.birthdayRoles[guildId].given : [];
+    store.birthdayRoles[guildId] = { date: t.date, given: [...new Set([...ids, ...waiting])], todo };
     store.save();
   }
   return ids;
@@ -360,7 +388,7 @@ async function checkMilestones(ctx, client, guild) {
     if (g) await check(`visits:${u}`, g.visits, s.visitsStep, (n) => `🎉 **${g.name}** just passed **${n.toLocaleString('en-GB')} visits**! Thanks for playing.`);
   }
   store.save();
-  for (const text of hits) await C.post(client, s.channelId, { content: text });
+  for (const text of hits) await C.post(client, s.channelId, { content: text }, { keep: 1440 });
   return hits;
 }
 
@@ -374,7 +402,12 @@ async function syncBoosters(ctx, client, guild) {
   const role = guild.roles && guild.roles.premiumSubscriberRole;
   let ids = [];
   if (guild.members && typeof guild.members.fetch === 'function') {
-    const all = await guild.members.fetch().catch(() => null);
+    let all = null;
+    try {
+      all = await guild.members.fetch();
+    } catch (err) {
+      if (require('../outbox').notAnswering(err) || !role) return null; // v52.2: can't tell who's boosting: keep the last list
+    }
     if (all) ids = [...all.values()].filter((m) => m.premiumSinceTimestamp).map((m) => m.id);
     else if (role) ids = [...role.members.keys()];
   }
@@ -394,7 +427,7 @@ async function onMemberUpdate(ctx, client, before, after) {
   const now = Boolean(after.premiumSinceTimestamp);
   if (was === now) return null;
   const s = ctx.addons.settings('boosters');
-  if (now && s.channelId) await C.post(client, s.channelId, { content: s.thanks.replace(/\{user\}/gi, `<@${after.id}>`), allowedMentions: { users: [after.id], parse: [] } });
+  if (now && s.channelId) await C.post(client, s.channelId, { content: s.thanks.replace(/\{user\}/gi, `<@${after.id}>`), allowedMentions: { users: [after.id], parse: [] } }, { keep: 1440 });
   await syncBoosters(ctx, client, after.guild);
   return now ? 'boosted' : 'stopped';
 }
