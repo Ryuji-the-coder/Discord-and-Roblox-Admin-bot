@@ -148,6 +148,7 @@ function startPlus(ctx, client, everyRaw, { runAction } = {}) {
   }, first);
   prepare(ctx);
   const starts = safety.recordStart(ctx);
+  safety.recoverApprovals(ctx);
   installEvents(ctx, client);
   const act = runAction || require('../dashboard').runAction;
   every(30_000, 'scheduled restarts', () => game.runRestarts(ctx, client, act), false);

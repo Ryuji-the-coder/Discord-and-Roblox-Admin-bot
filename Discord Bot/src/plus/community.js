@@ -4,7 +4,7 @@
 
 const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
 const C = require('../staffplus/common');
-const { UserError } = require('../errors');
+const { UserError, findMember } = require('../errors');
 const { ps, newId } = require('./store');
 
 const { esc, DAY } = C;
@@ -50,7 +50,7 @@ async function openDoor(ctx, discordId, now = Date.now()) {
   let points = d.day === last ? Number(s.lastDayPoints) || 0 : Number(s.points) || 0;
   const all = mine.length === last - first + 1;
   if (all) points += Number(s.allDoorsBonus) || 0;
-  if (points > 0 && root.cloud && root.cloud.configured) await require('../addons/attendance').giftPoints(root, link.robloxId, points, `Advent calendar door ${d.day}`);
+  if (points > 0 && root.cloud && root.cloud.configured) await require('../addons/attendance').giftPoints(root, link.robloxId, points, `Advent calendar door ${d.day}`, { later: true });
   const treat = TREATS[(d.day - 1) % TREATS.length];
   return { day: d.day, points, treat, opened: mine.length, all };
 }
@@ -65,7 +65,9 @@ async function updateAdventPanel(ctx, client, now = Date.now()) {
   const store = ps(root);
   const b = store.done.adventPanel || {};
   if (b.key === key && b.channelId === s.channelId) return b.messageId;
-  if (b.messageId && b.channelId === s.channelId && (await C.editPosted(client, b.channelId, b.messageId, adventPanel(s, now)))) {
+  const edited = b.messageId && b.channelId === s.channelId ? await C.editPosted(client, b.channelId, b.messageId, adventPanel(s, now)) : false;
+  if (edited === null) return null; // v52.2: Discord isn't answering: try again next time
+  if (edited) {
     store.done.adventPanel = { ...b, key };
     store.save();
     return b.messageId;
@@ -109,7 +111,8 @@ async function setSpecials(ctx, client, { title, items, by, announce = false }) 
   if (s.channelId) {
     const b = store.done.specialsMsg || {};
     const payload = { embeds: [specialsEmbed(store.specials)] };
-    if (!(b.messageId && b.channelId === s.channelId && (await C.editPosted(client, b.channelId, b.messageId, payload)))) {
+    const edited = b.messageId && b.channelId === s.channelId ? await C.editPosted(client, b.channelId, b.messageId, payload, { keep: 720 }) : false;
+    if (edited === false) {
       const msg = await C.post(client, s.channelId, payload);
       if (msg) store.done.specialsMsg = { channelId: s.channelId, messageId: msg.id };
       store.save();
@@ -190,7 +193,7 @@ async function runPartners(ctx, client, now = Date.now()) {
       p.reminded = true;
       reminded += 1;
       const channelId = s.reminderChannelId || root.config.logChannelId;
-      await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.warn).setTitle(`🤝 Partnership renewal: ${p.name}`).setDescription(`The partnership with **${esc(p.name)}** is due for renewal <t:${Math.floor(p.renew / 1000)}:R> (<t:${Math.floor(p.renew / 1000)}:D>).${p.contact ? ` Their contact: <@${p.contact}>.` : ''}`)] });
+      await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.warn).setTitle(`🤝 Partnership renewal: ${p.name}`).setDescription(`The partnership with **${esc(p.name)}** is due for renewal <t:${Math.floor(p.renew / 1000)}:R> (<t:${Math.floor(p.renew / 1000)}:D>).${p.contact ? ` Their contact: <@${p.contact}>.` : ''}`)] }, { keep: 1440 });
     }
   }
   if (posted || reminded) store.save();
@@ -269,11 +272,21 @@ async function gateSweep(ctx, client, guild, now = Date.now()) {
   if (Number(s.kickHours) > 0) {
     for (const [key, g] of Object.entries(store.gate)) {
       if (!key.startsWith(`${guild.id}:`) || now - g.joined < Number(s.kickHours) * 3600_000) continue;
-      const member = await guild.members.fetch(key.split(':')[1]).catch(() => null);
+      let member;
+      try { member = await findMember(guild, key.split(':')[1]); } catch { continue; } // v52.1: Discord isn't answering: next time
+      if (!member || (s.roleId && member.roles.cache.has(s.roleId))) {
+        delete store.gate[key];
+        continue;
+      }
+      if (!g.told) await member.send({ content: `You were removed from **${guild.name}** because you didn't finish the new member check. You're welcome to join again!` }).catch(() => {});
+      g.told = true;
+      try {
+        await member.kick('Did not finish the new member check');
+        kicked += 1;
+      } catch (err) {
+        if (require('../outbox').notAnswering(err)) continue; // v52.2: Discord isn't answering: try again in 10 minutes
+      }
       delete store.gate[key];
-      if (!member || (s.roleId && member.roles.cache.has(s.roleId))) continue;
-      await member.send({ content: `You were removed from **${guild.name}** because you didn't finish the new member check. You're welcome to join again!` }).catch(() => {});
-      if (await member.kick('Did not finish the new member check').then(() => true, () => false)) kicked += 1;
     }
     store.save();
   }

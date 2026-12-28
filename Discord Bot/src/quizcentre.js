@@ -144,7 +144,11 @@ async function readPending(ctx) {
 
 /** Writes the pending list back without the given user IDs (for /quizpending clear:True). */
 async function removePending(ctx, universeId, userIds) {
-  const value = await ctx.cloud.getDataStoreText(universeId, PENDING_STORE, ENTRY).catch(() => null);
+  // v52.2: "couldn't read the list" used to count as "the list is empty", which wiped everyone waiting
+  const value = await ctx.cloud.getDataStoreText(universeId, PENDING_STORE, ENTRY).catch((err) => {
+    if (isMissingEntry(err)) return null;
+    throw err;
+  });
   const users = decodeList(value);
   for (const id of userIds) delete users[String(id)];
   await ctx.cloud.setDataStoreText(universeId, PENDING_STORE, ENTRY, JSON.stringify({ v: 1, users }));

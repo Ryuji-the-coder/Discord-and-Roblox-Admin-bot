@@ -29,7 +29,8 @@ module.exports = {
       return interaction.editReply({ embeds: [embed(COLORS.warn, 'Locked down', `Until <t:${Math.floor((Date.now() + minutes * 60_000) / 1000)}:t>.`)] });
     }
     if (!r) throw new UserError("The server isn't locked down.");
-    await safety.unlock(ctx, interaction.client, interaction.guild, `ended by ${interaction.user.tag}`);
+    const done = await safety.unlock(ctx, interaction.client, interaction.guild, `ended by ${interaction.user.tag}`);
+    if (!done) return interaction.editReply({ embeds: [embed(COLORS.warn, 'Not yet', "Discord isn't answering, so the verification level couldn't be put back. The bot tries again every minute.")] });
     return interaction.editReply({ embeds: [embed(COLORS.ok, 'Lockdown ended', 'The server is back to normal.')] });
   },
 };

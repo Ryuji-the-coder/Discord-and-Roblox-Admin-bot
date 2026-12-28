@@ -1163,6 +1163,120 @@ fresh and keeps the damaged file in **data/damaged**. To get the old data back: 
 
 The **Weekly report** add-on now ends with **Needs a look** (or **Nothing needs fixing**).
 
+## Step 37: v51 changes
+
+### Ban messages
+
+When someone is banned from the group or the game on the dashboard, the bot tells them in a Discord DM: what they're
+banned from, how long for, and your message to them. It never mentions the dashboard. It's on from the start.
+
+* It only reaches people who linked their Roblox account with **/verify**, are in your server and have their DMs open.
+  The result on the dashboard says whether they were told.
+* A **group ban's** message includes your reason (the same as /groupban). A **game ban's** reason stays staff-only: they
+  see **Message the player sees** instead.
+* If **Ban sync** is on, the bot sends the message first, then bans them from Discord.
+* **Add-ons** > **Ban messages**: switch it off, leave out the reason, show which staff member banned them, or add a
+  line at the end (for example how to appeal). Press **Save**.
+
+### Bulk bans
+
+1. Go to **Group & ranks** > **Bulk bans** (under **Bulk actions**).
+2. Type or paste up to 50 usernames, one per line.
+3. Pick what to do: ban or unban from the group, the game or both. For a ban, pick **How long**.
+4. Fill in the **Reason**, and **Message they see** if you want one.
+5. Press **Ban everyone listed**, check the names, then press **OK**. Each player's result shows as it goes, and
+   **Stop** stops it after the next player or two. Anyone it didn't work for stays in the box.
+
+Someone banned from both gets one message. Each ban is logged as normal and can be undone from the **Bot log**. With
+**Two-person approval** on, the whole list waits as one request.
+
+Only the owner can use it at first. To let staff use it: **Add-ons** > switch on **Bulk bans for staff**. They also need
+the **Bulk actions** tick-box and the matching ban tick-box (**Staff accounts** > **Edit access**).
+
+## Step 38: v52 changes (bug fixes)
+
+Nothing to set up. Every file was checked, and these were fixed:
+
+* **Game check** no longer posts that a game is broken (and then that it's fixed) when Roblox itself is down or busy.
+  **Check now** says Roblox isn't answering instead.
+* **Temp bans**: if one can't be lifted, the others still are. It keeps trying the stuck one.
+* **Daily backups** now include ban evidence pictures, saved ticket chats and profile pictures. Backups made before v52
+  don't have them.
+* **Two copies running**: the bot no longer warns about a copy that has already stopped or crashed, and two copies
+  can't start at the same moment.
+* **Start bot automatically.command** waits for the old copy to stop, and tries again, instead of showing
+  "Bootstrap failed: 5: Input/output error". The bot updates this file itself the first time v52 starts, and keeps the
+  old one in backups/old-start-files.
+* **Updates**: if Roblox, Discord or your internet is down just after an update, the bot no longer blames the new
+  version and puts the old one back. It keeps trying until they answer.
+* If the bot can't reach Discord, it says so. It used to say the bot token was wrong.
+* **Two-person approval**: a request that was being carried out when the bot stopped goes back on the list.
+* The **Admin log**, logins and **Bot log** can't be left half-saved by a crash or a power cut.
+* Very long names or reasons no longer stop an entry from being posted in the log channel.
+
+## Step 39: v52.1 changes (more bug fixes)
+
+Nothing to set up. A second check of every command, page and add-on found these. Most only showed when Roblox or Discord
+didn't answer for a moment:
+
+* **Rank Shop**: if Roblox dropped out just after a promotion, the player kept the rank and got their points back too.
+* **/temp rank and /temp role**: if Roblox or Discord was down at the minute it ended, the person kept it for good. The
+  bot now keeps trying.
+* **Bulk bans**: a temporary ban no longer shortens a longer or permanent ban. That player is left as they were, and the
+  result says so.
+* **Giveaways** no longer end with "Nobody entered" because Discord didn't answer.
+* **Leave** and **Birthdays**: the role is always taken away afterwards.
+* **Raid protection** posts one alert, not several.
+* **Tickets**: if a ticket's channel was deleted by hand, that person can open another ticket.
+* **Ban appeals**: a group appeal can be accepted when the person is already unbanned.
+* **Booked shifts**: if nothing could be announced, the bot tries again for 10 minutes. If only part of it went out, the
+  log says so.
+* **API key**: one person who hadn't asked to join, or Roblox being busy, no longer stops the key being used for an hour.
+* **Weekly report**: unbans and undone bans aren't counted as bans.
+* **System** > updating the bot: warns you if the file is older than the version you have.
+
+## Step 40: v52.2 changes (more bug fixes)
+
+Nothing to set up. A third check broke every Roblox and Discord call on purpose, one at a time, and looked at what went wrong:
+
+* **Nothing gets lost any more**: if Discord is down when the bot posts something, it keeps it and sends it when Discord is
+  back. That covers log entries, reports, reminders, birthdays, giveaway winners and alerts. Cafe points that can't be given
+  are kept for up to 3 days too.
+* **Staff-only mode**: a booked "open to everyone" that failed used to leave the game shut to customers. It now tries again
+  for 15 minutes, and the log says so if it still didn't work. If only some of your games got it, you're told.
+* **Raid protection**: the server's verification level is always put back afterwards.
+* **Booked restarts** and **scheduled announcements** try again if Roblox or Discord doesn't answer.
+* **New season**: the winners are saved before the leaderboard is cleared. If Roblox isn't answering, nothing changes.
+* **Quiz Centre**: the waiting list can't be wiped by Roblox not answering.
+* **Double points** can run past midnight, e.g. `fri 22:00-02:00 x2`. If a game doesn't get the message, it's told again.
+* **Mass action** (Moderate) no longer shortens a longer or permanent game ban, like Bulk bans.
+* **Repeat offenders** no longer counts strikes or bans that were undone, ended or expired.
+* **Staff of the month** and **Inactive staff** count a full month and 14 days of orders. They only counted 7 days before.
+* **Inactive staff**, **Staff needed** and the **Live cafe board** wait if Roblox can't say who's there, instead of guessing.
+* **Boards** (shifts, live cafe, ban appeals, advent) aren't posted twice after a Discord problem.
+* **Word filter**: never makes a second rule, and never says it's off when it's still on.
+* **Tickets**: if Discord doesn't answer, the ticket stays open instead of leaving its channel behind.
+* **/verify**: Roblox accounts that are too new can't link just because Roblox couldn't be checked.
+* **Staff anniversaries**: people who joined on the 29th, 30th or 31st get theirs in shorter months.
+* **Applications**: an accepted person gets their role once Discord is back. For leave and applications you're told if the DM
+  didn't reach them.
+* **Weekly report** and the **staff quota report** wait for Roblox if it isn't answering.
+* **Staff invite DM**: now says "staff panel".
+
+## Step 41: v52.3 changes (who a message is from)
+
+Messages sent with `/dm`, or from **Players** > **Discord message**, no longer say "Message from the staff team":
+
+* **Staff:** the message says **Message from** and their Roblox username, once they've linked it with `/verify`. Until then it
+  shows their Discord username (or their staff account name, if sent from the Players page).
+* **You (the owner):** no title at all. The person just gets your message. This works for the owner login on the Players page,
+  and in Discord for the account that owns the server, or that owns the bot in the Discord Developer Portal.
+* **If your own messages still show your name in Discord:** log in with the owner account, link your Roblox account in
+  **My account**, then use `/verify` in Discord with the same Roblox account.
+* Staff can still type their own title on the Players page. If it doesn't have their name in it, their name is shown in small
+  text under the message.
+* The staff log always shows who sent every message, including yours.
+
 ## Admin log (owner only)
 
 See everything every dashboard account has done:
@@ -1307,7 +1421,7 @@ These need Step 6.
 | `/userinfo member` | Join date, warnings, timeout, linked Roblox account | Timeout Members |
 | `/verify username` | Anyone: link their Discord to their Roblox account (via a code in their profile) | Everyone |
 | `/unverify [member]` | Unlink yourself, or (mods) unlink someone else | Everyone / mod roles |
-| `/dm member message` | Send a member a direct message from the staff team, through the bot | Your mod roles in `settings.txt` |
+| `/dm member message` | Send a member a direct message through the bot. It says who sent it, except for the owner | Your mod roles in `settings.txt` |
 | `/announce message [channel] [title] [ping]` | Post an announcement in the announcements channel, or any channel you pick | Your mod roles in `settings.txt` |
 
 In `/dm` and `/announce`, type `\n` where you want a new line.

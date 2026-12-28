@@ -105,26 +105,56 @@ async function lockdown(ctx, client, guild, { minutes, by = 'Raid protection', w
     store.save();
     return false;
   }
-  const prevLevel = guild.verificationLevel;
-  const ok = await guild.setVerificationLevel(GuildVerificationLevel.High, `Lockdown: ${why || by}`).then(() => true, () => false);
-  store.raid[guild.id] = { lockedUntil: Date.now() + minutes * 60_000, prevLevel, by, raised: ok };
+  const prevLevel = cur && cur.raised ? cur.prevLevel : guild.verificationLevel; // v52.2: still raised from the last lockdown? Keep the real level
+  // v52.1: noted before asking Discord, so other accounts joining in the same second don't lock it (and post) again
+  const lock = { lockedUntil: Date.now() + minutes * 60_000, prevLevel, by, raised: true };
+  store.raid[guild.id] = lock;
   store.save();
+  const ok = await guild.setVerificationLevel(GuildVerificationLevel.High, `Lockdown: ${why || by}`).then(() => true, () => false);
+  if (!ok) {
+    lock.raised = false;
+    store.save();
+  }
   const s = ctx.addons.settings('raidguard');
   await C.post(client, s.alertChannelId || ctx.config.logChannelId, {
     embeds: [new C.EmbedBuilder().setColor(C.COLORS.danger).setTitle('🚨 Server locked down').setDescription(`${why ? `${why}\n\n` : ''}${ok ? 'New members now need to have been in the server for 10 minutes before they can talk (verification level: High).' : "Couldn't raise the verification level: give the bot **Manage Server**."}${s.timeoutNew ? ' Accounts that join during the lockdown are timed out.' : ''}\n\nEnds <t:${Math.floor((Date.now() + minutes * 60_000) / 1000)}:R>. Type \`/raid unlock\` to end it now.`).setTimestamp()],
-  });
+  }, { keep: 60 });
   return true;
 }
 
+const ending = new Set(); // servers being unlocked right now, so it's never done (or posted) twice
 async function unlock(ctx, client, guild, by = 'Automatic') {
+  if (ending.has(guild.id)) return false;
+  ending.add(guild.id);
+  try {
+    return await doUnlock(ctx, client, guild, by);
+  } finally {
+    ending.delete(guild.id);
+  }
+}
+
+async function doUnlock(ctx, client, guild, by) {
   const store = xs(ctx);
   const cur = store.raid[guild.id];
   if (!cur) return false;
-  delete store.raid[guild.id];
+  let stuck = false;
+  if (cur.raised && cur.prevLevel !== undefined && cur.prevLevel !== null) {
+    try {
+      await guild.setVerificationLevel(cur.prevLevel, 'Lockdown over');
+    } catch (err) {
+      if (require('../outbox').notAnswering(err)) {
+        // v52.2: Discord isn't answering. Keep the note, so it's tried again every minute (it used to stay locked for good)
+        cur.lockedUntil = Math.min(cur.lockedUntil, Date.now());
+        store.save();
+        return false;
+      }
+      stuck = true;
+    }
+  }
+  if (store.raid[guild.id] === cur) delete store.raid[guild.id];
   store.save();
-  if (cur.raised && cur.prevLevel !== undefined && cur.prevLevel !== null) await guild.setVerificationLevel(cur.prevLevel, 'Lockdown over').catch(() => {});
   const s = ctx.addons.settings('raidguard');
-  await C.post(client, s.alertChannelId || ctx.config.logChannelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle('✅ Lockdown over').setDescription(`The server is back to normal (${by}).`)] });
+  await C.post(client, s.alertChannelId || ctx.config.logChannelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle('✅ Lockdown over').setDescription(stuck ? `The lockdown is over (${by}), but Discord wouldn't let the bot lower the verification level. Set it yourself: Server Settings > Safety Setup.` : `The server is back to normal (${by}).`)] }, { keep: 720 });
   return true;
 }
 
@@ -209,7 +239,7 @@ async function checkRankWatch(ctx, client, now = Date.now()) {
   fresh.sort((a, b) => a.at - b.at);
   const channelId = s.channelId || root.config.logChannelId;
   const lines = fresh.slice(0, 25).map((f) => `• <t:${Math.floor(f.at / 1000)}:t> **${esc(f.actor)}** ${esc(f.text)}`);
-  await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.warn).setTitle('👀 Changed on the Roblox website (not through the bot)').setDescription(lines.join('\n') + (fresh.length > 25 ? `\n…and ${fresh.length - 25} more` : '')).setTimestamp()] });
+  await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.warn).setTitle('👀 Changed on the Roblox website (not through the bot)').setDescription(lines.join('\n') + (fresh.length > 25 ? `\n…and ${fresh.length - 25} more` : '')).setTimestamp()] }, { keep: 1440 });
   // Bursts: lots done by one person in 10 minutes
   if (s.burst > 0) {
     const counts = {};
@@ -217,8 +247,8 @@ async function checkRankWatch(ctx, client, now = Date.now()) {
     for (const [actor, n] of Object.entries(counts)) {
       if (n < s.burst || !store.once(`burst:${actor}:${Math.floor(now / 600_000)}`)) continue;
       const text = `**${esc(actor)}** made **${n}** changes on the Roblox website in the last few minutes (ranks, bans, removals or funds). If that wasn't expected, their account may be hacked: remove their rank's permissions in the group straight away.`;
-      await C.post(client, channelId, { content: '@here', embeds: [new C.EmbedBuilder().setColor(C.COLORS.danger).setTitle('🚨 Lots of changes at once').setDescription(text)], allowedMentions: { parse: ['everyone'] } });
-      if (s.dmOwner && typeof root.ownerDiscordId === 'function') await C.dm(client, root.ownerDiscordId(), { embeds: [new C.EmbedBuilder().setColor(C.COLORS.danger).setTitle('🚨 Lots of changes at once').setDescription(text)] });
+      await C.post(client, channelId, { content: '@here', embeds: [new C.EmbedBuilder().setColor(C.COLORS.danger).setTitle('🚨 Lots of changes at once').setDescription(text)], allowedMentions: { parse: ['everyone'] } }, { keep: 720 });
+      if (s.dmOwner && typeof root.ownerDiscordId === 'function') await C.dm(client, root.ownerDiscordId(), { embeds: [new C.EmbedBuilder().setColor(C.COLORS.danger).setTitle('🚨 Lots of changes at once').setDescription(text)] }, { keep: 720 });
       if (root.push) await root.push.notify('logins', { title: 'Rank watch', body: `${actor} made ${n} changes on the Roblox website`, url: '/' }).catch(() => {});
     }
   }
@@ -243,7 +273,9 @@ async function checkStaffNeeded(ctx, client, now = Date.now()) {
   const inGame = live.games.filter((g) => g.reporting).flatMap((g) => g.servers.flatMap((sv) => sv.players || []));
   if (!live.games.some((g) => g.reporting)) return null;
   const { staffList } = require('../addons/attendance');
-  const staffIds = new Set((await staffList(root).catch(() => [])).map((p) => Number(p.id)));
+  const team = await staffList(root).catch(() => null);
+  if (!team) return null; // v52.2: Roblox isn't answering: "can't tell who's staff" isn't "no staff"
+  const staffIds = new Set(team.map((p) => Number(p.id)));
   const staffIn = inGame.filter((p) => staffIds.has(Number(p.id)));
   const players = inGame.length;
   if (players < s.minPlayers || staffIn.length > s.maxStaff) return { pinged: false, players, staff: staffIn.length };

@@ -28,7 +28,10 @@ async function readLive(root, now = Date.now()) {
   const { universes } = require('../extras/community');
   const out = [];
   for (const u of universes(root)) {
-    const ids = await root.cloud.listDataStoreEntryIds(u, LIVE_STORE, { maxPages: 2 }).catch(() => []);
+    const ids = await root.cloud.listDataStoreEntryIds(u, LIVE_STORE, { maxPages: 2 }).catch((err) => {
+      if (require('../outbox').notAnswering(err)) throw err; // v52.2: "can't tell" isn't "nobody is in the cafe"
+      return [];
+    });
     for (const id of ids.slice(0, 50)) {
       const v = parse(await root.cloud.getDataStoreText(u, LIVE_STORE, id).catch(() => null));
       if (!v || !v.updated || now - v.updated * 1000 > 3 * 60_000) continue;
@@ -60,13 +63,15 @@ async function updateLive(ctx, client, now = Date.now(), servers = null) {
   const root = C.rootOf(ctx);
   if (!root.addons.enabled('livecafe')) return null;
   const s = root.addons.settings('livecafe');
-  const list = servers || (await readLive(root, now));
+  const list = servers || (await readLive(root, now).catch(() => null));
+  if (!list) return null; // Roblox isn't answering: leave the board as it is
   const store = ms(ctx);
   // The board
   if (s.channelId) {
     const payload = { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('☕ Live in the cafe').setDescription(liveText(list)).setFooter({ text: 'Updates every minute' }).setTimestamp(now)] };
     const b = store.boards.live || {};
-    if (!(b.messageId && b.channelId === s.channelId && (await C.editPosted(client, b.channelId, b.messageId, payload)))) {
+    const edited = b.messageId && b.channelId === s.channelId ? await C.editPosted(client, b.channelId, b.messageId, payload) : false;
+    if (edited === false) { // null = Discord isn't answering (v52.2: that used to post a second board)
       const msg = await C.post(client, s.channelId, payload);
       if (msg) {
         store.boards.live = { channelId: s.channelId, messageId: msg.id };
@@ -88,7 +93,7 @@ async function updateLive(ctx, client, now = Date.now(), servers = null) {
       content: [s.roleId ? `<@&${s.roleId}>` : '', ...mentions.map((d) => `<@${d}>`)].filter(Boolean).join(' ') || undefined,
       embeds: [new C.EmbedBuilder().setColor(C.COLORS.warn).setTitle('⏳ Customers are waiting!').setDescription(`**${waiting}** order${waiting === 1 ? '' : 's'} waiting, the longest for **${Math.floor(longest / 60)} minutes**. If you're free, hop in and help the kitchen!${slow[0].placeId ? `\n\n[Join the busiest server](https://www.roblox.com/games/start?placeId=${slow[0].placeId}&gameInstanceId=${slow[0].jobId})` : ''}`)],
       allowedMentions: { users: mentions, roles: s.roleId ? [s.roleId] : [], parse: [] },
-    });
+    }, { keep: 10 });
     alerted = true;
   }
   return { servers: list.length, alerted };
@@ -99,16 +104,18 @@ async function ordersByDay(ctx, n = 14, now = Date.now()) {
   const root = C.rootOf(ctx);
   const store = ms(ctx);
   const cache = store.ordersCache;
-  if (cache && now - cache.at < 30 * 60_000 && cache.days && cache.days.length === n) return cache;
+  if (cache && now - cache.at < 30 * 60_000 && cache.days && cache.days.length === n && cache.everyone) return cache;
   if (!root.cloud || !root.cloud.configured) return null;
   const { universes } = require('../extras/community');
   const days = [];
-  const staff = {};
+  const staff = {}; // the last 7 days
+  const everyone = {}; // v52.2: all n days (staff of the month and the inactive check need more than a week)
+  let failed = 0;
   // v50.1: read all the days at once (one after another took several seconds)
   const games = universes(root);
   const keys = [];
   for (let i = n - 1; i >= 0; i--) keys.push([i, new Date(now - i * DAY).toISOString().slice(0, 10)]); // the game uses UTC dates
-  const texts = await Promise.all(keys.map(([, key]) => Promise.all(games.map((u) => root.cloud.getDataStoreText(u, ORDERS_STORE, key).catch(() => null)))));
+  const texts = await Promise.all(keys.map(([, key]) => Promise.all(games.map((u) => root.cloud.getDataStoreText(u, ORDERS_STORE, key).catch((err) => { if (require('../outbox').notAnswering(err)) failed += 1; return null; })))));
   for (const [k, [i, key]] of keys.entries()) {
     let paid = 0;
     let done = 0;
@@ -117,17 +124,19 @@ async function ordersByDay(ctx, n = 14, now = Date.now()) {
       if (!v) continue;
       paid += Number(v.paid) || 0;
       done += Number(v.done) || 0;
-      if (i < 7) for (const [id, s] of Object.entries(v.staff || {})) {
-        const x = (staff[id] = staff[id] || { id: Number(id), name: s.n, orders: 0 });
-        x.orders += (Number(s.p) || 0) + (Number(s.c) || 0);
-        x.name = s.n || x.name;
+      for (const [id, s] of Object.entries(v.staff || {})) {
+        for (const to of i < 7 ? [staff, everyone] : [everyone]) {
+          const x = (to[id] = to[id] || { id: Number(id), name: s.n, orders: 0 });
+          x.orders += (Number(s.p) || 0) + (Number(s.c) || 0);
+          x.name = s.n || x.name;
+        }
       }
     }
     days.push({ day: key, paid, done });
   }
   const all = Object.values(staff).sort((a, b) => b.orders - a.orders);
-  const result = { at: now, days, top: all.slice(0, 10), staff: all };
-  store.ordersCache = result;
+  const result = { at: now, days, top: all.slice(0, 10), staff: all, everyone: Object.values(everyone), failed };
+  if (!failed) store.ordersCache = result; // an outage isn't remembered as "no orders"
   return result;
 }
 

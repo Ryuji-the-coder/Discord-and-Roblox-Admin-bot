@@ -44,11 +44,18 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   if (!root.addons.enabled('weeklyreport')) return null;
   const s = root.addons.settings('weeklyreport');
   const t = C.londonParts(now);
-  if (!force && (String(t.dow) !== String(s.day) || t.time < s.time || !ms(ctx).once(`weekly:${t.date}`))) return null;
+  if (!force && (String(t.dow) !== String(s.day) || t.time < s.time || ms(ctx).done[`weekly:${t.date}`])) return null;
+  // v52.2: Roblox isn't answering: wait for the member count (until 3 hours after the set time) instead of sending "?"
+  let noRoblox = false;
+  const info = await root.roblox.getGroupInfo().catch((err) => { noRoblox = require('../outbox').notAnswering(err); return null; });
+  if (!force) {
+    const [h, m] = String(s.time).split(':').map(Number);
+    if (noRoblox && t.hh * 60 + t.mm < h * 60 + m + 180) return null;
+    if (!ms(ctx).once(`weekly:${t.date}`)) return null;
+  }
   const since = now - WEEK;
   const lines = [];
   // Members
-  const info = await root.roblox.getGroupInfo().catch(() => null);
   const guild = client && client.guilds ? client.guilds.cache.get(String(root.config.serverId)) : null;
   const snaps = ms(ctx).weekly.snapshots;
   const last = snaps[snaps.length - 1];
@@ -71,7 +78,7 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   // Moderation
   const hist = root.history ? Object.values(root.history.data || {}).flat().filter((h) => h.at >= since) : [];
   const count = (re) => hist.filter((h) => re.test(h.action || '')).length;
-  lines.push(`**🛡️ Moderation:** ${count(/strike/i)} strikes · ${count(/ban/i)} bans · ${count(/kick|exile|remove/i)} removals · ${count(/promot|demot|rank/i)} rank changes`);
+  lines.push(`**🛡️ Moderation:** ${count(/strike given/i)} strikes · ${count(/\bbanned\b/i)} bans · ${count(/\bkicked\b/i)} kicks · ${count(/^(?!.*undone).*(promot|demot|rank)/i)} rank changes`);
   // Tickets
   if (root.tickets && root.tickets.items) {
     const opened = root.tickets.items.filter((x) => x.created >= since);
@@ -105,7 +112,7 @@ async function weeklyReport(ctx, client, now = Date.now(), force = false) {
   const ids = new Set(String(s.extraIds || '').split(/[\s,]+/).filter((x) => /^\d{15,25}$/.test(x)));
   if (typeof root.ownerDiscordId === 'function' && root.ownerDiscordId()) ids.add(root.ownerDiscordId());
   let sent = 0;
-  for (const id of ids) if (await C.dm(client, id, { embeds: [e] })) sent += 1;
+  for (const id of ids) if (await C.dm(client, id, { embeds: [e] }, { keep: 1440 })) sent += 1;
   return { sent, text: lines.join('\n') };
 }
 
@@ -127,12 +134,14 @@ async function nudgeTickets(ctx, client, now = Date.now()) {
     const list = [...msgs.values()].filter((m) => !(m.author && m.author.bot)).sort((a, b) => b.createdTimestamp - a.createdTimestamp);
     const lastAny = list[0];
     const lastAt = lastAny ? lastAny.createdTimestamp : tk.created;
+    let failed = false;
     const waitingOnStaff = !lastAny || lastAny.author.id === tk.discordId;
     if (!waitingOnStaff || now - lastAt < s.hours * 3600_000) continue;
+    const hours = Math.floor((now - lastAt) / 3600_000);
+    await ch.send({ content: s.roleId ? `<@&${s.roleId}>` : undefined, embeds: [new C.EmbedBuilder().setColor(C.COLORS.warn).setDescription(`⏰ This ticket has been waiting for a staff reply for **${hours} hour${hours === 1 ? '' : 's'}**.`)], allowedMentions: { roles: s.roleId ? [s.roleId] : [], parse: [] } }).catch((err) => { failed = require('../outbox').notAnswering(err); });
+    if (failed) continue; // v52.2: Discord isn't answering: remind them next time instead of skipping it
     store.nudged[tk.id] = now;
     nudged.push(tk.id);
-    const hours = Math.floor((now - lastAt) / 3600_000);
-    await ch.send({ content: s.roleId ? `<@&${s.roleId}>` : undefined, embeds: [new C.EmbedBuilder().setColor(C.COLORS.warn).setDescription(`⏰ This ticket has been waiting for a staff reply for **${hours} hour${hours === 1 ? '' : 's'}**.`)], allowedMentions: { roles: s.roleId ? [s.roleId] : [], parse: [] } }).catch(() => {});
   }
   if (nudged.length) store.save();
   return nudged;
@@ -160,7 +169,11 @@ async function updateBoard(ctx, client, now = Date.now()) {
   const store = ms(ctx);
   const b = store.boards[gid] || {};
   const payload = { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('📅 Coming up this week').setDescription(boardText(ctx, now)).setFooter({ text: 'Claim a spot with /claim · updates by itself' }).setTimestamp(now)] };
-  if (b.messageId && b.channelId === s.channelId && (await C.editPosted(client, b.channelId, b.messageId, payload))) return 'edited';
+  if (b.messageId && b.channelId === s.channelId) {
+    const r = await C.editPosted(client, b.channelId, b.messageId, payload);
+    if (r) return 'edited';
+    if (r === null) return null; // v52.2: Discord isn't answering: try again next time, don't post a second board
+  }
   const msg = await C.post(client, s.channelId, payload);
   if (!msg) return null;
   store.boards[gid] = { channelId: s.channelId, messageId: msg.id };
@@ -222,6 +235,10 @@ function parseEvents(text) {
       problems.push(`"${raw.trim().slice(0, 40)}": pick days and a boost from x1.1 to x5.`);
       continue;
     }
+    if (pad(m[2]) === pad(m[3]) || pad(m[2]) > '23:59' || pad(m[3]) > '23:59') {
+      problems.push(`"${raw.trim().slice(0, 40)}": check the times (00:00 to 23:59, and not the same twice).`);
+      continue;
+    }
     out.push({ days, from: pad(m[2]), to: pad(m[3]), x, label: `${raw.trim()}` });
   }
   return { events: out, problems };
@@ -237,12 +254,13 @@ function currentBoost(ctx, now = Date.now()) {
   const { events } = parseEvents(root.addons.settings('doublepoints').schedule);
   const t = C.londonParts(now);
   for (const e of events) {
-    if (!e.days.includes(t.dow)) continue;
-    if (t.time >= e.from && t.time < e.to) {
-      const [hh, mm] = e.to.split(':').map(Number);
-      const { londonTime } = require('../staffplus/community');
-      return { x: e.x, until: londonTime(t.y, t.m, t.d, hh, mm), label: `x${e.x} points` };
-    }
+    const overnight = e.to < e.from; // v52.2: "fri 22:00-02:00" runs into Saturday (it used to never start)
+    const evening = e.days.includes(t.dow) && t.time >= e.from && (overnight || t.time < e.to);
+    const morning = overnight && e.days.includes((t.dow + 6) % 7) && t.time < e.to;
+    if (!evening && !morning) continue;
+    const [hh, mm] = e.to.split(':').map(Number);
+    const { londonTime } = require('../staffplus/community');
+    return { x: e.x, until: londonTime(t.y, t.m, t.d + (evening && overnight ? 1 : 0), hh, mm), label: `x${e.x} points` };
   }
   return null;
 }
@@ -255,17 +273,37 @@ async function syncBoost(ctx, client, now = Date.now()) {
   const boost = currentBoost(ctx, now);
   const store = ms(ctx);
   const key = boost ? `${boost.x}:${boost.until}` : 'none';
-  if (store.points.activeKey === key) return boost;
-  store.points.activeKey = key;
-  store.save();
-  if (root.cloud && root.cloud.configured) {
-    const { universes } = require('../extras/community');
-    for (const u of universes(root)) await root.cloud.setDataStoreValue(u, POINTS_STORE, 'boost', boost ? { x: boost.x, until: Math.floor(boost.until / 1000), label: boost.label } : { x: 1, until: 0 }).catch((err) => console.warn(`[double points] ${err.message}`));
+  const cloudOn = Boolean(root.cloud && root.cloud.configured);
+  const fresh = store.points.activeKey !== key;
+  if (!fresh && !(cloudOn && (store.points.untold || []).length)) return boost;
+  if (fresh) {
+    store.points.activeKey = key;
+    store.points.untold = cloudOn ? require('../extras/community').universes(root).map(String) : [];
+    store.save();
+  }
+  if (cloudOn) {
+    // v52.2: a game that didn't get it is told again every minute (it used to be announced but never switched on, or stay on)
+    const left = [];
+    for (const u of store.points.untold || []) {
+      try {
+        await root.cloud.setDataStoreValue(u, POINTS_STORE, 'boost', boost ? { x: boost.x, until: Math.floor(boost.until / 1000), label: boost.label } : { x: 1, until: 0 });
+      } catch (err) {
+        if (fresh) console.warn(`[double points] ${err.message}`);
+        if (require('../outbox').notAnswering(err)) left.push(u);
+      }
+    }
+    if (left.length !== (store.points.untold || []).length) {
+      store.points.untold = left;
+      store.save();
+    }
+  }
+  if (!fresh) return boost;
+  if (cloudOn) {
     if (boost) await root.cloud.publish({ action: 'announce', text: `🎉 ${boost.label} is on now until ${new Date(boost.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}!` }).catch(() => {});
   }
   if (boost && root.addons.enabled('doublepoints')) {
     const s = root.addons.settings('doublepoints');
-    if (s.channelId) await C.post(client, s.channelId, { content: s.roleId ? `<@&${s.roleId}>` : undefined, embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle(`🎉 ${boost.label} is on!`).setDescription(`Every shift point and cafe point earned in the game counts **${boost.x}×** until <t:${Math.floor(boost.until / 1000)}:t> (<t:${Math.floor(boost.until / 1000)}:R>).`)], allowedMentions: { roles: s.roleId ? [s.roleId] : [], parse: [] } });
+    if (s.channelId) await C.post(client, s.channelId, { content: s.roleId ? `<@&${s.roleId}>` : undefined, embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle(`🎉 ${boost.label} is on!`).setDescription(`Every shift point and cafe point earned in the game counts **${boost.x}×** until <t:${Math.floor(boost.until / 1000)}:t> (<t:${Math.floor(boost.until / 1000)}:R>).`)], allowedMentions: { roles: s.roleId ? [s.roleId] : [], parse: [] } }, { keep: Math.max(1, Math.min(60, Math.floor((boost.until - now) / 120_000))) });
   }
   return boost;
 }

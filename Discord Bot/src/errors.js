@@ -41,4 +41,17 @@ function plainDiscordError(err) {
   return null;
 }
 
-module.exports = { UserError, plainDiscordError };
+/**
+ * v52.1: looks someone up in a Discord server. Returns the member, or null only when Discord says
+ * they aren't there. Throws if Discord isn't answering, so "couldn't check" is never taken for "gone".
+ */
+async function findMember(guild, id) {
+  try {
+    return (await guild.members.fetch(String(id))) || null;
+  } catch (err) {
+    if (err && (err.code === 10007 || err.code === 10013)) return null;
+    throw err;
+  }
+}
+
+module.exports = { UserError, plainDiscordError, findMember };

@@ -86,7 +86,7 @@ async function decideBug(ctx, client, id, status, { by, note = '' }) {
   if (b.messageId) await C.editPosted(client, b.channelId, b.messageId, { embeds: [bugEmbed(b)], components: bugButtons(b) });
   let told = false;
   if (status === 'fixed' && root.addons.settings('bugs').dmFixed) {
-    told = await C.dm(client, b.discordId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle('✅ Your bug report was fixed').setDescription(`Thanks for reporting bug #${b.id}: “${esc(b.what).slice(0, 300)}”. It's been fixed!${b.note ? `\n\n**From staff:** ${esc(b.note)}` : ''}`)] });
+    told = await C.dm(client, b.discordId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle('✅ Your bug report was fixed').setDescription(`Thanks for reporting bug #${b.id}: “${esc(b.what).slice(0, 300)}”. It's been fixed!${b.note ? `\n\n**From staff:** ${esc(b.note)}` : ''}`)] }, { keep: 1440 });
   }
   return { bug: b, told };
 }

@@ -1,14 +1,15 @@
 'use strict';
 
-const { SlashCommandBuilder, InteractionContextType, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType, MessageFlags, escapeMarkdown } = require('discord.js');
 const { COLORS, embed, sendLog } = require('../../util');
-const { modName, serverName, sendDm } = require('../../notify');
+const { sendDm } = require('../../notify');
+const { forDiscord } = require('../../dmTitle');
 
 module.exports = {
   access: 'groupmod', // the mod roles in settings.txt (GROUP_MOD_ROLE_IDS) and server Administrators
   data: new SlashCommandBuilder()
     .setName('dm')
-    .setDescription('Discord: send a member a direct message from the staff team, through the bot')
+    .setDescription('Discord: send a member a direct message through the bot')
     .setContexts(InteractionContextType.Guild)
     .addUserOption((o) => o.setName('member').setDescription('Who to message').setRequired(true))
     .addStringOption((o) => o.setName('message').setDescription('What to say (type \\n for a new line)').setRequired(true).setMaxLength(1500)),
@@ -24,8 +25,10 @@ module.exports = {
     if (problem) return interaction.reply({ content: problem, flags: MessageFlags.Ephemeral });
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    // v52.3: it says who sent it (their Roblox username once they've used /verify). The owner's just has the message.
+    const from = await forDiscord(interaction, ctx);
     const delivered = await sendDm(member, {
-      title: `Message from the ${serverName(interaction)} staff team`,
+      title: from.title,
       description: text,
       color: COLORS.info,
       timestamp: false,
@@ -36,7 +39,10 @@ module.exports = {
       return;
     }
 
-    await interaction.editReply({ embeds: [embed(COLORS.ok, 'Direct message sent', `To <@${member.id}>, from **${modName(interaction)}**:\n\n${text.slice(0, 3500)}`)] });
+    const shown = from.owner
+      ? "You're the owner, so it doesn't say who sent it."
+      : `It says it's from **${escapeMarkdown(from.name)}**.${from.verified ? '' : ' To show your Roblox username instead, use /verify.'}`;
+    await interaction.editReply({ embeds: [embed(COLORS.ok, 'Direct message sent', `To <@${member.id}>. ${shown}\n\n${text.slice(0, 3500)}`)] });
     await sendLog(ctx, interaction, {
       action: 'Discord: direct message sent',
       target: `<@${member.id}>\nID ${member.id}`,

@@ -204,7 +204,7 @@ async function postQotd(ctx, client, now = Date.now(), force = false) {
   const q = pool[Math.floor(Math.random() * pool.length)];
   store.qotd.asked.push(`${gid}:${q}`);
   store.save();
-  const msg = await C.post(client, s.channelId, { content: s.roleId ? `<@&${s.roleId}>` : undefined, embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('☕ Question of the day').setDescription(esc(q))], allowedMentions: { roles: s.roleId ? [s.roleId] : [], parse: [] } });
+  const msg = await C.post(client, s.channelId, { content: s.roleId ? `<@&${s.roleId}>` : undefined, embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('☕ Question of the day').setDescription(esc(q))], allowedMentions: { roles: s.roleId ? [s.roleId] : [], parse: [] } }, { keep: 360 });
   if (msg && s.thread && typeof msg.startThread === 'function') await msg.startThread({ name: `Answers ${t.d}/${t.m}`, autoArchiveDuration: 1440 }).catch(() => {});
   return q;
 }
@@ -227,7 +227,7 @@ async function sendReminders(ctx, client, now = Date.now()) {
   for (const r of ms(ctx).reminders) {
     if (r.done || r.at > now) continue;
     r.done = true;
-    await C.dm(client, r.userId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('⏰ Reminder').setDescription(esc(r.text))] });
+    await C.dm(client, r.userId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('⏰ Reminder').setDescription(esc(r.text))] }, { keep: 1440 });
     n += 1;
   }
   if (n) ms(ctx).save();
@@ -268,7 +268,7 @@ async function applyHours(ctx, client, now = Date.now()) {
     if (!ok) continue;
     h.state = state;
     changed.push({ channelId: h.channelId, state });
-    await ch.send({ embeds: [new C.EmbedBuilder().setColor(open ? C.COLORS.ok : C.COLORS.neutral).setDescription(open ? `🔓 This channel is open until ${h.close}.` : `🔒 This channel is closed. It opens again at ${h.open} (UK time).`)] }).catch(() => {});
+    await require('../outbox').send(client, 'post', h.channelId, { embeds: [new C.EmbedBuilder().setColor(open ? C.COLORS.ok : C.COLORS.neutral).setDescription(open ? `🔓 This channel is open until ${h.close}.` : `🔒 This channel is closed. It opens again at ${h.open} (UK time).`)] }, { keepMinutes: 30 });
   }
   if (changed.length) ms(ctx).save();
   return changed;

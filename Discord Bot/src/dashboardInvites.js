@@ -88,6 +88,12 @@ class InviteStore {
   }
 }
 
+/** v52.2: "Discord isn't answering" is said as that, not as "nobody with that name". */
+function notNow(err) {
+  if (require('./outbox').notAnswering(err)) throw new UserError("Discord isn't answering right now. Try again in a minute.");
+  return null;
+}
+
 /**
  * Finds a member of your Discord server from what an admin typed:
  * an ID (123...), a mention (<@123...>), or a username / display name.
@@ -101,12 +107,12 @@ async function findDiscordMember(ctx, client, input) {
   const idMatch = /^<@!?(\d{15,25})>$/.exec(text) || /^(\d{15,25})$/.exec(text);
   let member = null;
   if (idMatch) {
-    member = await guild.members.fetch(idMatch[1]).catch(() => null);
+    member = await guild.members.fetch(idMatch[1]).catch(notNow);
     if (!member) throw new UserError(`Nobody with the Discord ID ${idMatch[1]} is in your Discord server. They need to be in the server so the bot can message them.`);
   } else {
     const query = text.replace(/^@/, '');
     if (query.length < 2 || query.length > 32) throw new UserError("That doesn't look like a Discord username.");
-    const found = await guild.members.search({ query, limit: 10 }).catch(() => null);
+    const found = await guild.members.search({ query, limit: 10 }).catch(notNow);
     const list = found ? [...found.values()].filter((m) => !m.user.bot) : [];
     const lower = query.toLowerCase();
     // Be strict: an invite gives dashboard access, so never guess between people.
@@ -131,15 +137,15 @@ async function findDiscordMember(ctx, client, input) {
 async function sendInviteDm(member, { link, groupName, invitedBy, expires, verifiedAs, serverName }) {
   const steps = [];
   if (!verifiedAs) steps.push(`**Verify your Roblox account first.** In **${serverName || 'the Discord server'}**, type \`/verify\` followed by your Roblox username and follow the steps. You can't make your account until you've done this.`);
-  steps.push('Open your setup link below.', 'Choose a username and a password (10 or more characters).', "Click **Create my account**. You're logged in straight away.", 'Next time, open the dashboard and log in with that username and password.');
+  steps.push('Open your setup link below.', 'Choose a username and a password (10 or more characters).', "Click **Create my account**. You're logged in straight away.", 'Next time, open the staff panel and log in with that username and password.');
   const e = new EmbedBuilder()
     .setColor(COLORS.info)
-    .setTitle(`You've been invited to the ${groupName} staff dashboard`)
-    .setDescription(`**${invitedBy}** has invited you to the staff dashboard, where staff manage the group, the games and the Discord server.${verifiedAs ? `\nYour Discord account is verified as Roblox user **${verifiedAs}**.` : ''}`)
+    .setTitle(`You've been invited to the ${groupName} staff panel`)
+    .setDescription(`**${invitedBy}** has invited you to the staff panel, where staff manage the group, the games and the Discord server.${verifiedAs ? `\nYour Discord account is verified as Roblox user **${verifiedAs}**.` : ''}`)
     .addFields(
       { name: 'How to set up your account', value: steps.map((t, i) => `${i + 1}. ${t}`).join('\n') },
       { name: 'Your setup link', value: link },
-      { name: 'Dashboard address (for logging in later)', value: link.split('/#')[0] },
+      { name: 'Staff panel address (for logging in later)', value: link.split('/#')[0] },
       { name: 'Keep it private', value: `The link works once and runs out <t:${Math.floor(expires / 1000)}:R>. Don't share it: whoever opens it first gets your account.` },
     );
   try {

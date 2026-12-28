@@ -53,8 +53,19 @@ cat > "$PLIST" <<PLIST
 </plist>
 PLIST
 
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null
-if launchctl bootstrap "gui/$(id -u)" "$PLIST"; then
+DOMAIN="gui/$(id -u)"
+echo "Starting the bot. This can take up to 30 seconds..."
+# Stop the old copy and wait until it has really gone (starting too soon gives "Bootstrap failed: 5").
+launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null
+for _ in $(seq 1 20); do launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break; sleep 1; done
+# Switch it back on if macOS had it switched off, then start it (a few tries).
+launchctl enable "$DOMAIN/$LABEL" 2>/dev/null
+STARTED=no
+for _ in 1 2 3 4 5; do
+  if ERR="$(launchctl bootstrap "$DOMAIN" "$PLIST" 2>&1)"; then STARTED=yes; break; fi
+  sleep 2
+done
+if [ "$STARTED" = yes ]; then
   echo "Done! The bot now starts by itself, and restarts if it crashes."
   echo
   echo "  - Close any other Terminal window that is running the bot (Control + C there)."
@@ -63,6 +74,10 @@ if launchctl bootstrap "gui/$(id -u)" "$PLIST"; then
   echo "  - After changing settings.txt, double-click this file again to restart the bot."
   finish 0
 else
-  echo "macOS didn't accept it. Take a screenshot of this window and send it to Claude."
+  echo "macOS didn't accept it: $ERR"
+  echo
+  echo "Check this first: Apple menu > System Settings > General > Login Items & Extensions."
+  echo "Under Allow in the Background, switch on node (or Node.js Foundation). Then double-click this again."
+  echo "If it still doesn't work, take a screenshot of this window and send it to Claude."
   finish 1
 fi

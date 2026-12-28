@@ -22,6 +22,7 @@ const { buildLogEmbed, postLog, COLORS } = require('./util');
 const MAX_LOG = 300;
 const MAX_SCHEDULED = 150;
 const LATE_LIMIT_MS = 20 * 60_000; // a booked session more than 20 minutes late (bot was off) is skipped
+const RETRY_MS = 10 * 60_000; // v52.1: keep trying this long if nothing could be sent (Discord and Roblox both down)
 const OPEN_FOR_MS = 8 * 3_600_000; // "end session" matches a session announced in the last 8 hours
 const END_COOLDOWN_MS = 2 * 60_000;
 
@@ -451,7 +452,6 @@ async function sendReminders(ctx, client, slot, now = Date.now()) {
     const discordId = p.discordId || (p.id && ctx.links ? ctx.links.findByRoblox(p.id) : null);
     let dm = false;
     if (discordId) {
-      const user = client && client.users ? await client.users.fetch(String(discordId)).catch(() => null) : null;
       const e = new EmbedBuilder()
         .setColor(SESSION_TYPES[slot.type].color)
         .setTitle(`⏰ Your ${label.toLowerCase()} starts in ${mins} minute${mins === 1 ? '' : 's'}`)
@@ -467,7 +467,7 @@ async function sendReminders(ctx, client, slot, now = Date.now()) {
           if (notes.length) e.addFields({ name: '📝 Handover from the last host', value: sp.shifts.handoverText(notes) });
         }
       }
-      if (user && typeof user.send === 'function') dm = await user.send({ embeds: [e] }).then(() => true, () => false);
+      dm = Boolean(await require('./outbox').send(client, 'dm', discordId, { embeds: [e] }, { keepMinutes: mins })); // v52.2: sent late rather than never
     }
     results.push({ p, discordId: discordId ? String(discordId) : null, dm });
     slot.reminded = [...(slot.reminded || []), personKey(p)];
@@ -478,13 +478,10 @@ async function sendReminders(ctx, client, slot, now = Date.now()) {
   const mentions = [...new Set(results.filter((r) => r.discordId).map((r) => r.discordId))];
   const channelId = require('./servers').rootOf(ctx).config.sessionReminderChannelId;
   if (channelId && mentions.length && client && client.channels) {
-    const channel = await client.channels.fetch(channelId).catch(() => null);
-    if (channel && typeof channel.send === 'function') {
-      channelOk = await channel.send({
+    channelOk = Boolean(await require('./outbox').send(client, 'post', channelId, {
         content: `${mentions.map((id) => `<@${id}>`).join(' ')} your ${label.toLowerCase()} starts <t:${unix}:R> (<t:${unix}:t>). ${teamLine(slot)}`.slice(0, 1900),
         allowedMentions: { users: mentions, parse: [] },
-      }).then(() => true, () => false);
-    }
+      }, { keepMinutes: mins }));
   }
   const sent = results.filter((r) => r.dm || (channelOk && r.discordId)).map((r) => r.p.name);
   const missed = results.filter((r) => !(r.dm || (channelOk && r.discordId))).map((r) => r.p.name);
@@ -534,6 +531,7 @@ async function runDueSessions(ctx, client, now = Date.now()) {
     // 3. The announcement
     if (!item.announced && fireAt <= now) {
       let problem = null;
+      let partly = '';
       if (now - fireAt > LATE_LIMIT_MS) {
         problem = 'skipped because the bot was offline at the time';
       } else if (!item.host) {
@@ -544,8 +542,13 @@ async function runDueSessions(ctx, client, now = Date.now()) {
           const left = Math.max(0, Math.round((item.at - now) / 60_000));
           const startsIn = left >= item.notice ? item.notice : Math.max(...STARTS_IN.filter((m) => m <= left));
           const host = item.host.id ? item.host : item.host.name;
-          await hostSession(ctx, client, { type: item.type, host, startsIn, note: item.note, by: `${item.by} (booked)`, source: 'schedule', team: { cohost: item.cohost, helpers: item.helpers } });
+          const sent = await hostSession(ctx, client, { type: item.type, host, startsIn, note: item.note, by: `${item.by} (booked)`, source: 'schedule', team: { cohost: item.cohost, helpers: item.helpers } });
+          partly = (sent.problems || []).join(' ');
         } catch (err) {
+          if (err.nothingSent && now - fireAt < RETRY_MS) {
+            console.warn(`Schedule: couldn't announce the booked ${label.toLowerCase()} yet, trying again: ${err.message}`);
+            continue; // still on the list: the next check is in 30 seconds
+          }
           problem = err.message;
         }
       }
@@ -560,7 +563,7 @@ async function runDueSessions(ctx, client, now = Date.now()) {
       } else {
         announced.push(item);
         console.log(`Schedule: announced the booked ${label.toLowerCase()} hosted by ${item.host.name}.`);
-        await postLog(client, ctx.config, buildLogEmbed({ action: `Session: booked ${label.toLowerCase()} announced`, target: `Host: ${item.host.name}`, by: `${item.by} (booked)`, details: teamLine(item), color: COLORS.info })).catch(() => {});
+        await postLog(client, ctx.config, buildLogEmbed({ action: `Session: booked ${label.toLowerCase()} announced`, target: `Host: ${item.host.name}`, by: `${item.by} (booked)`, details: `${teamLine(item)}${partly ? `\n⚠️ ${partly}` : ''}`.slice(0, 1000), color: partly ? COLORS.warn : COLORS.info })).catch(() => {});
       }
     }
 
@@ -577,8 +580,9 @@ async function runDueSessions(ctx, client, now = Date.now()) {
  * host is a Roblox account ({ id, name }) or a name. Returns { game, discord, problems, label, lasted }.
  */
 async function endSession(ctx, client, { type, host, by = '', note = '' }) {
-  const kind = SESSION_TYPES[type];
-  const words = END_TEXT[type];
+  const known = Object.prototype.hasOwnProperty.call(SESSION_TYPES, type);
+  const kind = known ? SESSION_TYPES[type] : null;
+  const words = known ? END_TEXT[type] : null;
   if (!kind || !words) throw new UserError('Pick a shift or a training session.');
   const last = lastEnded.get(type);
   if (last && Date.now() - last < END_COOLDOWN_MS) throw new UserError(`The ${kind.label.toLowerCase()} was just concluded.`);
@@ -643,7 +647,9 @@ async function endSession(ctx, client, { type, host, by = '', note = '' }) {
           const msg = await channel.send({ embeds: [e], allowedMentions: { parse: [] } });
           discord = { url: msg && msg.url ? msg.url : null, channel: channel.name };
         } catch (err) {
-          problems.push(`Discord post failed: ${err.message}`);
+          const outbox = require('./outbox');
+          const kept = game === 'sent' && outbox.notAnswering(err) && outbox.keep({ kind: 'post', to: String(channelId), payload: { embeds: [e] } }, 180); // v52.2
+          problems.push(kept ? "Discord isn't answering, so the Discord post will go out as soon as it is." : `Discord post failed: ${err.message}`);
         }
       }
     }

@@ -47,13 +47,18 @@ function inspectUpdate(buf) {
   try { pkg = JSON.parse(pkgFile.data.toString('utf8')); } catch { throw new UserError("This update's package.json is damaged."); }
   let current = {};
   try { current = JSON.parse(fs.readFileSync(path.join(BOT_DIR, 'package.json'), 'utf8')); } catch { current = {}; }
+  // v52.1: is this older than what's installed? (Installing it would take newer features and fixes away.)
+  const nums = (v) => String(v || '').split('.').map((n) => parseInt(n, 10) || 0);
+  const [a, b] = [nums(pkg.version), nums(current.version)];
+  const at = [0, 1, 2].find((i) => (a[i] || 0) !== (b[i] || 0));
+  const older = Boolean(pkg.version && current.version && at !== undefined && (a[at] || 0) < (b[at] || 0));
   const deps = (p) => JSON.stringify(Object.entries(p.dependencies || {}).sort());
   const whatsNew = (() => {
     const f = files.find((x) => x.rel === 'src/dash/whatsnew.js');
     const m = f && /VERSION = (\d+)/.exec(f.data.toString('utf8'));
     return m ? Number(m[1]) : null;
   })();
-  return { files, version: pkg.version || '', dashboardVersion: whatsNew, currentVersion: current.version || '', needsInstall: deps(pkg) !== deps(current), fileCount: files.length };
+  return { files, version: pkg.version || '', dashboardVersion: whatsNew, currentVersion: current.version || '', older, needsInstall: deps(pkg) !== deps(current), fileCount: files.length };
 }
 
 function copyDir(from, to) {

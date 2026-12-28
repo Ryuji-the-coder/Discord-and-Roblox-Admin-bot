@@ -18,6 +18,26 @@ const DATA_STORE = 'RankClaims_v1'; // must match the PointsAndRanks script
 const POINTS_STORE = 'CafePoints_v1'; // must match the PointsAndRanks script
 const BY = 'Points rank shop';
 
+/**
+ * v52.1: claims the bot has started promoting: "game:player:rank:when" -> time. If the promotion went
+ * through but Roblox dropped out before "done" was saved, the next round finishes the claim instead of
+ * seeing "they already have that rank" and giving the points back. Kept in data/addon-state.json too.
+ */
+const started = new Map();
+const claimKey = (universeId, id, claim) => `${universeId}:${id}:${claim.rank}:${claim.at || ''}`;
+function saveStarted(ctx) {
+  for (const [k, at] of started) if (Date.now() - at > 7 * 86_400_000) started.delete(k);
+  try { if (ctx.addonState) ctx.addonState.set('rankClaims', Object.fromEntries(started)); } catch { /* the copy in memory still works */ }
+}
+function wasStarted(ctx, key) {
+  if (started.has(key)) return true;
+  const saved = ctx.addonState ? ctx.addonState.get('rankClaims', null) : null;
+  return Boolean(saved && Object.prototype.hasOwnProperty.call(saved, key));
+}
+function forget(ctx, key) {
+  if (started.delete(key)) saveStarted(ctx);
+}
+
 function parseValue(value) {
   if (typeof value === 'string') {
     try {
@@ -68,8 +88,11 @@ async function handleClaim(ctx, client, universeId, id, claim) {
   const targetRole = roles.find((r) => r.rank === rank) || null;
   const user = { id: userId, name: String(claim.name || userId), displayName: String(claim.name || userId) };
 
-  const problem = checkClaim(ctx, { role, bot, targetRole, rank });
+  const key = claimKey(universeId, id, claim);
+  const alreadyGiven = Boolean(role && targetRole && role.rank === rank && wasStarted(ctx, key)); // last round got this far
+  const problem = alreadyGiven ? null : checkClaim(ctx, { role, bot, targetRole, rank });
   if (problem) {
+    forget(ctx, key);
     await finishClaim(ctx, universeId, id, claim, 'failed', { reason: problem });
     await postLog(client, ctx.config, buildLogEmbed({
       action: 'Roblox group: rank claim refused',
@@ -81,7 +104,9 @@ async function handleClaim(ctx, client, universeId, id, claim) {
     return 'failed';
   }
 
-  try {
+  if (!alreadyGiven) try {
+    started.set(key, Date.now());
+    saveStarted(ctx);
     await ctx.roblox.setRole(userId, targetRole.id);
   } catch (err) {
     // 401/429/5xx/network: try again next round. Anything else (e.g. a permission refusal): fail and refund.
@@ -89,13 +114,15 @@ async function handleClaim(ctx, client, universeId, id, claim) {
       console.warn(`[rank claims] Couldn't promote @${claim.name} yet: ${err.message}`);
       return 'retry';
     }
+    forget(ctx, key);
     await finishClaim(ctx, universeId, id, claim, 'failed', { reason: 'The promotion was refused by Roblox. Ask a manager.' });
     console.warn(`[rank claims] Promotion of @${claim.name} refused: ${err.message}`);
     return 'failed';
   }
 
   await finishClaim(ctx, universeId, id, claim, 'done', { roleName: targetRole.name });
-  const change = `${role.name} (${role.rank}) → ${targetRole.name} (${targetRole.rank})`;
+  forget(ctx, key);
+  const change = alreadyGiven ? `Now ${targetRole.name} (${targetRole.rank})` : `${role.name} (${role.rank}) → ${targetRole.name} (${targetRole.rank})`;
   ctx.history.add(userId, { action: 'Rank claimed with points', details: `${change} · ${claim.cost} points`, name: user.name, moderatorId: 'rankshop', moderatorTag: BY });
   await postLog(client, ctx.config, buildLogEmbed({ action: 'Roblox group: rank claimed with points', target: `${robloxName(user)}\nID ${userId}`, by: BY, details: `${change}\nCost: ${claim.cost} points`, color: COLORS.ok }));
 

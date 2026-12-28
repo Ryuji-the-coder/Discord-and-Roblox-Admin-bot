@@ -144,7 +144,10 @@ async function hostSession(ctx, client, { type, host, startsIn = 0, note = '', b
           });
           discord = { url: msg && msg.url ? msg.url : null, channel: channel.name };
         } catch (err) {
-          problems.push(`Discord post failed: ${err.message}`);
+          // v52.2: the game heard it but Discord isn't answering: the post goes out when it is, if the session is still on
+          const outbox = require('./outbox');
+          const kept = game === 'sent' && outbox.notAnswering(err) && outbox.keep({ kind: 'post', to: String(channelId), payload: { content: ping ? `<@&${ping}>` : undefined, embeds: [e], allowedMentions: { roles: ping ? [ping] : [], parse: [] } } }, (minutes || 0) + 20);
+          problems.push(kept ? "Discord isn't answering, so the Discord post will go out as soon as it is." : `Discord post failed: ${err.message}`);
         }
       }
     }
@@ -152,7 +155,7 @@ async function hostSession(ctx, client, { type, host, startsIn = 0, note = '', b
 
   if (game !== 'sent' && !discord) {
     lastHosted.delete(type); // nothing went out, so don't block a retry
-    throw new UserError(`Nothing could be announced. ${problems.join(' ')}`.trim());
+    throw Object.assign(new UserError(`Nothing could be announced. ${problems.join(' ')}`.trim()), { nothingSent: true });
   }
   // Remember it for the dashboard's "Recent sessions", "Top hosts" and "End a session".
   if (ctx.sessionLog) {

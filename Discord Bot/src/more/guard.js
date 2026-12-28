@@ -2,7 +2,7 @@
 
 /** Panic button, temporary ranks and roles, role panels and the group wall guard. */
 
-const { UserError } = require('../errors');
+const { UserError, findMember } = require('../errors');
 const C = require('../staffplus/common');
 const { ms, newId } = require('./store');
 
@@ -84,10 +84,23 @@ async function endTempRanks(ctx, client, now = Date.now(), onlyId = null) {
   for (const t of ms(ctx).tempRanks) {
     if (t.done || (onlyId ? t.id !== onlyId : t.until > now)) continue;
     if (isPanic(root)) break; // waits until the panic button is off
-    const m = await root.roblox.getMembership(t.robloxId).catch(() => null);
+    // v52.1: Roblox not answering isn't "no longer in the group": keep it on the list and try again in a minute
+    let m = null;
+    delete t.error;
+    try {
+      m = await root.roblox.getMembership(t.robloxId);
+      if (m && m.rank === t.rank) await root.roblox.setRole(t.robloxId, t.prevRoleId);
+    } catch (err) {
+      const outage = !err.status || err.status === 401 || err.status === 429 || err.status >= 500;
+      if (outage) {
+        if (onlyId) throw new UserError(`${t.name}'s rank couldn't be put back yet: ${err.message}`);
+        console.warn(`[temporary ranks] Couldn't put ${t.name} back to ${t.prevName} yet: ${err.message}`);
+        continue;
+      }
+      t.error = err.message;
+    }
     t.done = true;
     if (m && m.rank === t.rank) {
-      await root.roblox.setRole(t.robloxId, t.prevRoleId).catch((err) => { t.error = err.message; });
       t.result = t.error ? `couldn't put back: ${t.error}` : `back to ${t.prevName}`;
     } else t.result = m ? 'rank had already changed, left alone' : 'no longer in the group';
     ended.push(t);
@@ -95,7 +108,7 @@ async function endTempRanks(ctx, client, now = Date.now(), onlyId = null) {
   }
   if (ended.length) {
     ms(ctx).save();
-    await C.post(client, root.config.logChannelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.neutral).setTitle('Temporary ranks ended').setDescription(ended.map((t) => `• **${esc(t.name)}**: ${t.rankName} ended, ${t.result}`).join('\n').slice(0, 4000))] });
+    await C.post(client, root.config.logChannelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.neutral).setTitle('Temporary ranks ended').setDescription(ended.map((t) => `• **${esc(t.name)}**: ${t.rankName} ended, ${t.result}`).join('\n').slice(0, 4000))] }, { keep: 1440 });
   }
   return ended;
 }
@@ -115,10 +128,17 @@ async function endTempRoles(ctx, client, now = Date.now()) {
   let n = 0;
   for (const t of ms(ctx).tempRoles) {
     if (t.done || t.until > now) continue;
-    t.done = true;
     const guild = client && client.guilds ? client.guilds.cache.get(t.guildId) : null;
-    const m = guild ? await guild.members.fetch(t.userId).catch(() => null) : null;
-    if (m) await m.roles.remove(t.roleId, 'Temporary role ended').catch(() => {});
+    try {
+      const m = guild ? await findMember(guild, t.userId) : null;
+      if (m) await m.roles.remove(t.roleId, 'Temporary role ended');
+    } catch (err) {
+      // v52.1: tried again each minute for a day (it used to be given up on straight away, so they kept the role)
+      t.firstTry = t.firstTry || now;
+      if (err.code !== 10011 && now - t.firstTry < DAY) continue;
+      if (err.code !== 10011) console.warn(`[temporary roles] Couldn't take a temporary role away: ${err.message}`);
+    }
+    t.done = true;
     n += 1;
   }
   if (n) ms(ctx).save();
@@ -180,7 +200,16 @@ async function checkWall(ctx, client) {
     const r = checkText(body, { freeRobux: true });
     const anyLink = s.noLinks && r.links.length > 0;
     if (!r.scam && !anyLink) continue;
-    const ok = await root.roblox.deleteWallPost(p.id).then(() => true, () => false);
+    let ok = true;
+    try {
+      await root.roblox.deleteWallPost(p.id);
+    } catch (err) {
+      ok = false;
+      if (require('../outbox').notAnswering(err)) {
+        store.wall.seen = store.wall.seen.filter((x) => x !== key); // v52.2: Roblox isn't answering: try again next time
+        continue;
+      }
+    }
     removed.push({ id: p.id, poster: p.poster && p.poster.user ? p.poster.user.username : '?', posterId: p.poster && p.poster.user ? p.poster.user.userId : null, why: r.scam ? r.why : 'a link', ok });
   }
   store.wall.started = store.wall.started || Date.now();

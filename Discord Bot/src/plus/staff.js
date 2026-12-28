@@ -37,7 +37,9 @@ async function findInactive(ctx, now = Date.now()) {
   const since = now - days * DAY;
   const { sessionsFor } = require('../staffplus/people');
   const orders = await require('../more/live').ordersByDay(root, 14, now).catch(() => null);
-  const ordered = new Set(((orders && orders.staff) || []).filter((x) => x.orders > 0).map((x) => Number(x.id)));
+  // v52.2: "can't read the orders" isn't "they did nothing": don't tell active staff they've been missed
+  if (orders && orders.failed) throw new UserError("Roblox isn't answering, so staff orders can't be checked. Try again in a few minutes.");
+  const ordered = new Set(((orders && (orders.everyone || orders.staff)) || []).filter((x) => x.orders > 0).map((x) => Number(x.id)));
   const out = [];
   for (const p of staffList(root)) {
     if (Number(s.minRank) > 0 && Number(p.rank) < Number(s.minRank)) continue;
@@ -45,7 +47,7 @@ async function findInactive(ctx, now = Date.now()) {
     const sessions = sessionsFor(root, p.id, since).length;
     const discordId = C.discordOf(root, p.id);
     const chatted = discordId && (ps(root).seen[discordId] || 0) >= since;
-    if (sessions || chatted || ordered.has(p.id)) continue; // orders: this week, from the CafeExtras game script
+    if (sessions || chatted || ordered.has(p.id)) continue; // orders: the last 14 days, from the CafeExtras game script
     out.push({ ...p, discordId, lastChat: discordId ? ps(root).seen[discordId] || null : null });
   }
   return { days, people: out };
@@ -56,11 +58,19 @@ async function inactiveReport(ctx, client, now = Date.now(), force = false) {
   if (!root.addons.enabled('inactivecheck')) return null;
   const s = root.addons.settings('inactivecheck');
   if (!force && !dueWeekly(root, 'inactive', s, now)) return null;
-  const r = await findInactive(root, now);
+  let r;
+  try {
+    r = await findInactive(root, now);
+  } catch (err) {
+    if (force) throw err;
+    delete ps(root).done[`inactive:${C.londonParts(now).date}`]; // try again in 5 minutes
+    ps(root).save();
+    return null;
+  }
   const lines = r.people.slice(0, 40).map((p) => `• **${esc(p.name)}**${p.roleName ? ` (${esc(p.roleName)})` : ''}${p.discordId ? ` <@${p.discordId}>` : ''}`);
   const text = r.people.length ? `No shifts, orders or Discord messages in the last **${r.days} days** (staff on leave are left out):\n\n${lines.join('\n')}${r.people.length > 40 ? `\n…and ${r.people.length - 40} more` : ''}` : `Everyone has been active in the last ${r.days} days. 🎉`;
   const channelId = s.channelId || (root.addons.settings('staffcare').managerChannelId) || root.config.logChannelId;
-  await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(r.people.length ? C.COLORS.warn : C.COLORS.ok).setTitle(`😴 Inactive staff: ${r.people.length}`).setDescription(text.slice(0, 4000)).setTimestamp(now)] });
+  await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(r.people.length ? C.COLORS.warn : C.COLORS.ok).setTitle(`😴 Inactive staff: ${r.people.length}`).setDescription(text.slice(0, 4000)).setTimestamp(now)] }, { keep: 720 });
   if (s.dmThem) {
     for (const p of r.people) if (p.discordId) await C.dm(client, p.discordId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('👋 We miss you!').setDescription(`We haven't seen you at the cafe for a while. If you need a break, ask for leave with \`/loa\`. Otherwise, we'd love to see you at a shift soon!`)] });
   }
@@ -91,7 +101,7 @@ async function promotionSuggestions(ctx, client, now = Date.now(), force = false
   }
   if (made.length) {
     const channelId = s.channelId || (root.addons.settings('staffcare').managerChannelId) || root.config.logChannelId;
-    await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle(`⬆️ Ready for promotion: ${made.length}`).setDescription(`${made.map((m) => `• **${esc(m.name)}**: ${esc(m.fromRankName)} → **${esc(m.toRankName)}**`).join('\n')}\n\nThey meet everything on their next-rank checklist. Each one is waiting as a promotion request for a manager to approve or deny.`.slice(0, 4000)).setTimestamp(now)] });
+    await C.post(client, channelId, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle(`⬆️ Ready for promotion: ${made.length}`).setDescription(`${made.map((m) => `• **${esc(m.name)}**: ${esc(m.fromRankName)} → **${esc(m.toRankName)}**`).join('\n')}\n\nThey meet everything on their next-rank checklist. Each one is waiting as a promotion request for a manager to approve or deny.`.slice(0, 4000)).setTimestamp(now)] }, { keep: 720 });
     require('../features').notifyStaff(root, 'promotions', { title: 'Ready for promotion', body: made.map((m) => m.name).join(', '), url: '/#promotions' });
   }
   return made;

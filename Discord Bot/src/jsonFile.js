@@ -83,4 +83,29 @@ function writeJson(file, value) {
   fs.renameSync(temp, file);
 }
 
-module.exports = { readJson, readRecord, writeJson, tempFor, keepDamaged };
+/** v52: saves text only this account can read, all or nothing (a crash half way can't leave half a file). */
+function writePrivate(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = tempFor(file);
+  fs.writeFileSync(temp, text, { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
+
+/** v52: removes temporary files left by a save that never finished (over an hour old). Returns how many. */
+function cleanTemps(dir, now = Date.now()) {
+  let n = 0;
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!/\.json(\.\d+-\d+)?\.tmp$/.test(f)) continue;
+      const p = path.join(dir, f);
+      try {
+        if (now - fs.statSync(p).mtimeMs < 3_600_000) continue;
+        fs.rmSync(p, { force: true });
+        n += 1;
+      } catch { /* gone already */ }
+    }
+  } catch { /* no data folder yet */ }
+  return n;
+}
+
+module.exports = { readJson, readRecord, writeJson, writePrivate, cleanTemps, tempFor, keepDamaged };

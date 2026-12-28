@@ -9,7 +9,7 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('discord.js');
-const { UserError } = require('../errors');
+const { UserError, findMember } = require('../errors');
 const { DATA_DIR } = require('../listStore');
 const { readJson, writeJson } = require('../jsonFile');
 const { COLORS } = require('../util');
@@ -150,11 +150,6 @@ async function refreshMessage(ctx, client, item) {
   if (msg) await msg.edit({ embeds: [loaEmbed(item)], components: loaButtons(item) }).catch(() => {});
 }
 
-async function dm(client, discordId, text) {
-  const user = client && client.users ? await client.users.fetch(String(discordId)).catch(() => null) : null;
-  if (user) await user.send(text).catch(() => {});
-}
-
 /** Approve or deny. by = who decided (a name). */
 async function decide(ctx, client, id, approve, by) {
   const item = ctx.loa.get(id);
@@ -165,9 +160,10 @@ async function decide(ctx, client, id, approve, by) {
   item.decidedAt = Date.now();
   ctx.loa.save();
   await refreshMessage(ctx, client, item);
-  await dm(client, item.discordId, approve
+  const told = await require('../outbox').tell(client, item.discordId, approve
     ? `✅ Your leave of absence from ${dayText(item.start)} to ${dayText(item.end)} was approved. Enjoy your break!`
     : `❌ Your leave of absence from ${dayText(item.start)} to ${dayText(item.end)} was denied. Speak to a manager if you have questions.`);
+  Object.defineProperty(item, 'dmNote', { value: told, enumerable: false, configurable: true }); // v52.2: says whether the DM really went (never saved)
   await checkRoles(ctx, client);
   return item;
 }
@@ -208,10 +204,15 @@ async function checkRoles(ctx, client, now = Date.now()) {
       const member = await guild.members.fetch(item.discordId).catch(() => null);
       if (member) await member.roles.add(roleId, 'Leave of absence started').then(() => { item.roleGiven = true; changed = true; }, () => {});
     } else if (!onLeave && item.roleGiven) {
-      const member = await guild.members.fetch(item.discordId).catch(() => null);
-      if (member) await member.roles.remove(roleId, 'Leave of absence ended').catch(() => {});
-      item.roleGiven = false;
-      changed = true;
+      try {
+        const member = await findMember(guild, item.discordId);
+        if (member) await member.roles.remove(roleId, 'Leave of absence ended');
+        item.roleGiven = false;
+        changed = true;
+      } catch (err) {
+        if (err.code === 10011) { item.roleGiven = false; changed = true; } // the role was deleted
+        // otherwise tried again next time (v52.1: they used to keep the role if Discord didn't answer)
+      }
     }
   }
   if (changed) ctx.loa.save();

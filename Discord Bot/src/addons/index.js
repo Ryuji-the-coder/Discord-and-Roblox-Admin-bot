@@ -76,7 +76,7 @@ async function handleComponent(interaction, rootCtx) {
       if (!isManager(interaction, config)) throw new UserError('Only staff managers (your mod or ranking roles) can approve or deny leave.');
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const item = await decideLoa(ctx, interaction.client, id, action === 'approve', interaction.user.tag);
-      return reply(`Leave for **${item.name}** ${item.status}. They've been sent a DM.`);
+      return reply(`Leave for **${item.name}** ${item.status}. ${item.dmNote}`);
     }
     if (addon === 'apply') {
       if (!ctx.addons.enabled('applications')) throw new UserError('Applications are turned off.');
@@ -88,7 +88,7 @@ async function handleComponent(interaction, rootCtx) {
       if (!isManager(interaction, config)) throw new UserError('Only staff managers (your mod or ranking roles) can decide applications.');
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const item = await decideApplication(ctx, interaction.client, id, action === 'accept', interaction.user.tag);
-      return reply(`Application from **${item.robloxName || item.discordTag}** ${item.status}. They've been sent a DM.`);
+      return reply(`Application from **${item.robloxName || item.discordTag}** ${item.status}. ${item.dmNote}`);
     }
     if (addon === 'ticket') {
       if (action === 'open') {
@@ -149,6 +149,7 @@ function startAddons(ctx, client) {
   }));
   every(2 * 60_000, 'attendance', () => sampleAttendance(ctx), false);
   every(10 * 60_000, 'leave', () => checkRoles(ctx, client));
+  every(60_000, 'waiting messages', () => require('../outbox').flush(client, ctx), false); // v52.2
   every(60_000, 'weekly highlights', () => eachServer((sctx) => checkWeekly(sctx, client)), false);
   every(60 * 60_000, 'backups', async () => {
     if (!ctx.addons.enabled('backups')) return;

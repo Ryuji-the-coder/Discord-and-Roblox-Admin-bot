@@ -72,9 +72,12 @@ async function liftExpiredTempBans(ctx, client, now = Date.now()) {
         }));
         continue;
       }
-      // Most likely the Roblox login or the internet connection. Keep the ban on the list and try again next minute.
+      // Keep the ban on the list and try again next minute.
       console.warn(`[tempban] Couldn't lift the temporary ban on ${entry.name} (${entry.userId}) yet: ${err.message}`);
-      break;
+      // The Roblox login or the connection: the others would fail too. Anything else is only about this person,
+      // so carry on with the rest (v52: before, one stuck ban held up everyone after it).
+      if (!err.status || err.status === 401 || err.status === 429 || err.status >= 500) break;
+      continue;
     }
 
     ctx.tempBans.remove(entry.userId);

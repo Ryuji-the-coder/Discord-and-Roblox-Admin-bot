@@ -14,6 +14,7 @@ const { readJson, writeJson } = require('../jsonFile');
 const { UserError } = require('../errors');
 
 const LATE_LIMIT = 6 * 3_600_000;
+const RETRY_FOR = 60 * 60_000; // v52.2: keep trying for an hour
 
 class ScheduledStore {
   constructor(file = path.join(DATA_DIR, 'scheduled-announcements.json')) {
@@ -93,16 +94,30 @@ class ScheduledStore {
       item.status = 'posting';
       const results = [];
       let ok = 0;
+      let again = false;
       for (const part of ['discord', 'game', 'shout']) {
         if (!item[part]) continue;
+        if ((item.sentParts || []).includes(part)) { // sent on an earlier try
+          ok += 1;
+          results.push('Already sent.');
+          continue;
+        }
         try {
           results.push(await post(item, part));
           ok += 1;
+          item.sentParts = [...(item.sentParts || []), part];
         } catch (err) {
+          // v52.2: Discord or Roblox isn't answering: try again (it used to be given up on straight away).
+          // "Timed out" or "one of the games got it" may have worked, so those aren't repeated.
+          if ((err.later || require('../outbox').notAnswering(err)) && !err.partly && !/timed out/i.test(err.message)) again = true;
           results.push(`${part === 'discord' ? 'Discord' : part === 'game' ? 'In game' : 'Group shout'}: ${err.message}`);
         }
       }
       item.results = results;
+      if (again && now - item.at < RETRY_FOR) {
+        item.status = 'waiting';
+        continue;
+      }
       item.status = ok === [item.discord, item.game, item.shout].filter(Boolean).length ? 'posted' : ok ? 'partly posted' : 'failed';
       item.postedAt = now;
     }

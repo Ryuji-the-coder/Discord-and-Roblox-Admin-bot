@@ -132,6 +132,8 @@ function install(rootCtx, discordClient) {
   root = rootCtx;
   client = discordClient;
   if (!root.botLog) root.botLog = new BotLogStore();
+  const log = root.botLog;
+  process.once('exit', () => { if (log.timer) { try { log.save(); } catch { /* stopping anyway */ } } }); // v52: keep the last second too
   // v48: the in-game admin panel posts to a log channel with a webhook. With the "In-game panel
   // actions in the Bot log" add-on on (needs Message Content Intent), those go in the Bot log and the "every log" copies too.
   if (client && typeof client.on === 'function' && !client.__gamePanelWatch) {

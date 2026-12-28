@@ -25,7 +25,7 @@ const PERMISSIONS = [
   { key: 'groupkick', label: 'Kick from the group', actions: ['groupkick'] },
   { key: 'groupban', label: 'Ban, temp ban and unban from the group', actions: ['groupban', 'grouptempban', 'groupunban'] },
   { key: 'joinrequests', label: 'Accept and decline join requests', actions: ['acceptjoin', 'declinejoin'] },
-  { key: 'bulk', label: 'Bulk actions (rank many players, accept or decline every join request)', actions: ['bulkrank', 'acceptalljoin', 'declinealljoin'] },
+  { key: 'bulk', label: 'Bulk actions (rank many players, accept or decline every join request)', actions: ['bulkrank', 'acceptalljoin', 'declinealljoin', 'bulkban', 'bulkunban'] },
   { key: 'gamekick', label: 'Kick and warn in game', actions: ['gamekick', 'gamewarn'] },
   { key: 'gameban', label: 'Ban and unban from the game', actions: ['gameban', 'gameunban'] },
   { key: 'strikes', label: 'Give and clear strikes, save and remove notes, use the watchlist', actions: ['strike', 'clearstrikes', 'note', 'removenote', 'watch', 'unwatch'] },
@@ -85,7 +85,7 @@ class DashboardUsers {
     this.file = file;
     this.ownerName = ownerName;
     this.ownerHash = crypto.createHash('sha256').update(String(ownerPassword)).digest();
-    this.users = {};
+    this.users = Object.create(null); // v52.1: so a name like "constructor" is just a name
     this.ownerRoblox = null; // { id, name } the owner picked, shown on announcements
     const saved = require('./jsonFile').readRecord(file, 'no staff accounts');
     if (saved.users && typeof saved.users === 'object' && !Array.isArray(saved.users)) {

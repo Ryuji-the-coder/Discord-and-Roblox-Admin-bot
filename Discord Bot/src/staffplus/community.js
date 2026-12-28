@@ -58,7 +58,7 @@ function parseWhen(text, now = Date.now()) {
     throw new UserError('Write the day like "Sat", "today", "tomorrow" or "25/12".');
   }
   const at = londonTime(y, m, d, hh, mm);
-  if (Number.isNaN(at) || m < 1 || m > 12 || d < 1 || d > 31) throw new UserError("That date doesn't look right.");
+  if (Number.isNaN(at) || m < 1 || m > 12 || d < 1 || d > 31 || C.londonParts(at).d !== d) throw new UserError("That date doesn't look right.");
   if (at < now) throw new UserError('That time has already passed.');
   if (at > now + 366 * DAY) throw new UserError("That's more than a year away.");
   return at;
@@ -126,7 +126,7 @@ async function closeDuePolls(ctx, client, now = Date.now()) {
     if (poll.closed || now < poll.closesAt) continue;
     poll.closed = true;
     closed.push(poll);
-    await C.editPosted(client, poll.channelId, poll.messageId, pollMessage(poll));
+    await C.editPosted(client, poll.channelId, poll.messageId, pollMessage(poll), { keep: 1440 });
     if (poll.kind === 'sotm') await announceSotm(ctx, client, poll).catch((err) => console.warn('[staff of the month]', err.message));
   }
   if (closed.length) sp(ctx).save();
@@ -142,14 +142,18 @@ async function startSotm(ctx, client, now = Date.now()) {
   if (!s.staffOfMonth || !s.sotmChannelId) return null;
   const t = C.londonParts(now);
   if (t.d !== 1 || t.hh < 12) return null;
-  if (!sp(ctx).once(`sotm:${ctx.guildId || 'main'}:${t.y}-${t.m}`)) return null;
+  const onceKey = `sotm:${ctx.guildId || 'main'}:${t.y}-${t.m}`;
+  if (sp(ctx).posted[onceKey]) return null;
+  // v52.2: wait for Roblox (until 6pm) rather than pick someone without the order numbers
+  const orders = await require('../more/live').ordersByDay(root, 31, now).catch(() => null);
+  if (orders && orders.failed && t.hh < 18) return null;
+  if (!sp(ctx).once(onceKey)) return null;
   const { sessionsFor, kudosFor } = require('./people');
   const store = sp(ctx);
   const since = now - 31 * DAY;
   // Orders from the CafeExtras game script count too (1 point per 10 orders), when it's in the game
-  const orders = await require('../more/live').ordersByDay(root, 31, now).catch(() => null);
   const orderCount = new Map();
-  if (orders) for (const x of orders.staff || []) orderCount.set(Number(x.id), x.orders);
+  if (orders) for (const x of orders.everyone || orders.staff || []) orderCount.set(Number(x.id), x.orders);
   const scored = Object.entries(store.roster)
     .filter(([, r]) => !r.left)
     .map(([k, r]) => ({ id: Number(k), name: r.name, score: sessionsFor(root, k, since).length + kudosFor(root, k, C.discordOf(root, k), since).length + Math.floor((orderCount.get(Number(k)) || 0) / 10) }))
@@ -168,6 +172,13 @@ async function startSotm(ctx, client, now = Date.now()) {
   const poll = makePoll(ctx, { question: `Staff of the month for ${month}: who went above and beyond?`, options: scored.map((x) => x.name), hours: 72, anonymous: true, by: 'Staff of the month', kind: 'sotm' });
   poll.candidates = scored.map((x) => x.id);
   const msg = await C.post(client, s.sotmChannelId, pollMessage(poll));
+  if (!msg && t.hh < 23) {
+    // v52.2: it wasn't posted: take the vote back and try again in 15 minutes (it used to be lost for the month)
+    store.polls = store.polls.filter((p) => p !== poll);
+    delete store.posted[onceKey];
+    store.save();
+    return null;
+  }
   if (msg) {
     poll.channelId = msg.channelId || s.sotmChannelId;
     poll.messageId = msg.id;
@@ -186,16 +197,17 @@ async function announceSotm(ctx, client, poll, label = '') {
   const sctx = poll.guildId && root.servers ? require('../servers').scopeCtx(root, poll.guildId) : root;
   const s = sctx.addons.settings('community');
   let points = '';
+  let given = true;
   if (s.sotmPoints > 0 && root.cloud && root.cloud.configured) {
     const { giftPoints } = require('../addons/attendance');
-    for (const w of winners) if (w.id) await giftPoints(root, w.id, s.sotmPoints, 'Staff of the month').catch(() => {});
-    points = ` (+${s.sotmPoints} cafe points)`;
+    for (const w of winners) if (w.id) await giftPoints(root, w.id, s.sotmPoints, 'Staff of the month', { later: true }).catch((err) => { console.warn(`[staff of the month] Couldn't give points: ${err.message}`); given = false; });
+    if (given) points = ` (+${s.sotmPoints} cafe points)`;
   }
   const mentions = winners.map((w) => C.discordOf(root, w.id)).filter(Boolean);
   await C.post(client, poll.channelId, {
     content: `🏆 **Staff of the month${label ? ` ${label}` : ''}:** ${winners.map((w) => { const d = C.discordOf(root, w.id); return d ? `<@${d}>` : `**${esc(w.name)}**`; }).join(' and ')}${points}! Thank you for everything you do. 💙`,
     allowedMentions: { users: mentions, parse: [] },
-  });
+  }, { keep: 1440 });
   return winners;
 }
 
@@ -236,17 +248,19 @@ function rsvp(ctx, eventId, choice, discordId, name) {
 
 async function remindEvents(ctx, client, now = Date.now()) {
   let sent = 0;
+  let due = 0;
   for (const ev of sp(ctx).events) {
     if (ev.reminded || ev.at < now || ev.at - now > 60 * 60_000) continue;
     ev.reminded = true;
+    due += 1;
     const unix = Math.floor(ev.at / 1000);
     for (const [id, v] of Object.entries(ev.rsvp)) {
       if (v === 'no') continue;
-      if (await C.dm(client, id, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle(`⏰ Starting soon: ${ev.title}`).setDescription(`<t:${unix}:t> (<t:${unix}:R>)${ev.details ? `\n\n${ev.details.slice(0, 500)}` : ''}`)] })) sent += 1;
+      if (await C.dm(client, id, { embeds: [new C.EmbedBuilder().setColor(C.COLORS.ok).setTitle(`⏰ Starting soon: ${ev.title}`).setDescription(`<t:${unix}:t> (<t:${unix}:R>)${ev.details ? `\n\n${ev.details.slice(0, 500)}` : ''}`)] }, { keep: Math.max(1, Math.floor((ev.at - now) / 60_000)) })) sent += 1;
     }
     await C.editPosted(client, ev.channelId, ev.messageId, eventMessage(ev));
   }
-  if (sent) sp(ctx).save();
+  if (due) sp(ctx).save();
   return sent;
 }
 
@@ -348,10 +362,12 @@ async function askQuestion(ctx, client, now = Date.now(), force = false) {
   if (!s.quizChannelId) return null;
   const store = sp(ctx);
   if (!store.questions.length) return null;
+  let undo = null;
   if (!force) {
     const t = C.londonParts(now);
     if (String(t.dow) !== String(s.quizDay) || t.time < s.quizTime) return null;
     if (!store.once(`quiz:${t.date}`)) return null;
+    undo = `quiz:${t.date}`;
   }
   const pick = [...store.questions].sort((a, b) => (a.asked || 0) - (b.asked || 0) || Math.random() - 0.5)[0];
   pick.asked = (pick.asked || 0) + 1;
@@ -361,6 +377,13 @@ async function askQuestion(ctx, client, now = Date.now(), force = false) {
     embeds: [new C.EmbedBuilder().setColor(C.COLORS.info).setTitle('🧠 Knowledge check').setDescription(`${esc(pick.q)}\n\n${order.map((i, n) => `${LETTERS[n]} ${esc(pick.answers[i])}`).join('\n')}`).setFooter({ text: 'Only you see if you got it right.' })],
     components: [C.row(...order.map((i, n) => C.btn(`ao|knowledge|ans|${pick.id}.${n}.${now.toString(36)}`, pick.answers[i].slice(0, 70), C.ButtonStyle.Secondary, LETTERS[n])))],
   });
+  if (!msg && undo && C.londonParts(now).hh < 23) {
+    // v52.2: it wasn't posted: ask again in 5 minutes instead of skipping the week
+    pick.asked -= 1;
+    delete store.posted[undo];
+    store.save();
+    return null;
+  }
   if (msg) {
     log.channelId = msg.channelId;
     log.messageId = msg.id;

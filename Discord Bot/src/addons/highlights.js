@@ -99,9 +99,8 @@ async function buildQuotaReport(ctx, now = Date.now()) {
 
 /** Is it the chosen day and time (UK) right now? */
 function isDue(day, time, now = Date.now()) {
-  const d = new Date(now);
-  const [h, m] = time.split(':').map(Number);
-  return String(d.getDay()) === String(day) && (d.getHours() > h || (d.getHours() === h && d.getMinutes() >= m));
+  const t = require('../staffplus/common').londonParts(now); // v52.2: always UK time, even if the computer's clock is set to somewhere else
+  return String(t.dow) === String(day) && t.time >= String(time).padStart(5, '0');
 }
 
 /** Posts the weekly highlights (and quota report) once, at the chosen day and time. */
@@ -111,15 +110,25 @@ async function checkWeekly(ctx, client, now = Date.now(), { force = false } = {}
   const today = new Date(now).toDateString();
   const key = ctx.guildId ? `highlightsLast:${ctx.guildId}` : 'highlightsLast'; // one per server
   if (!force && (!isDue(s.day, s.time, now) || ctx.addonState.get(key) === today)) return false;
-  if (!force) ctx.addonState.set(key, today);
-  const channel = s.channelId && client ? await client.channels.fetch(s.channelId).catch(() => null) : null;
-  if (!channel || typeof channel.send !== 'function') return false;
-  await channel.send({ embeds: [await buildHighlights(ctx, client, now)], allowedMentions: { parse: [] } });
-  const a = ctx.addons.settings('attendance');
-  if (!ctx.guildId && ctx.addons.enabled('attendance') && a.reportChannelId) { // the quota report is shared: main server only
-    const reportTo = await client.channels.fetch(a.reportChannelId).catch(() => null);
-    if (reportTo && typeof reportTo.send === 'function') await reportTo.send({ embeds: [await buildQuotaReport(ctx, now)], allowedMentions: { parse: [] } }).catch(() => {});
+  // v52.2: the quota report needs Roblox. If it isn't answering, wait (until 11pm) instead of losing the report
+  const at = ctx.addons.settings('attendance');
+  const outbox = require('../outbox');
+  let quota = null;
+  if (!ctx.guildId && ctx.addons.enabled('attendance') && at.reportChannelId) { // shared: main server only
+    try {
+      quota = await buildQuotaReport(ctx, now);
+    } catch (err) {
+      if (!force && outbox.notAnswering(err) && require('../staffplus/common').londonParts(now).hh < 23) return false;
+      console.warn(`[weekly highlights] No quota report: ${err.message}`);
+    }
   }
+  if (!force) ctx.addonState.set(key, today);
+  if (!s.channelId || !client) return false;
+  // v52.2: if Discord isn't answering, it's kept and posted when it is
+  const before = outbox.waiting();
+  const posted = await outbox.send(client, 'post', s.channelId, { embeds: [await buildHighlights(ctx, client, now)] }, { keepMinutes: 1440 });
+  if (!posted && outbox.waiting() === before) return false;
+  if (quota) await outbox.send(client, 'post', at.reportChannelId, { embeds: [quota] }, { keepMinutes: 1440 });
   return true;
 }
 

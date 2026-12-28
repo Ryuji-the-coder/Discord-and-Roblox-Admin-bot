@@ -374,6 +374,7 @@
               </select>
               <button data-action="grouptempban" data-confirm="Temporarily ban this player from the group?" class="danger">Group temp ban</button>
             </div>
+            <p id="pBanTells" class="muted small" data-perm="groupban gameban">Players who've used /verify are told on Discord when they're banned (a group ban includes your reason), unless that's switched off in Add-ons &gt; Ban messages.</p>
 
             <h4>Game</h4>
             <label class="field">Message the player sees (game ban or warning)
@@ -416,15 +417,16 @@
             <div data-perm="dm">
             <h4>Discord message</h4>
             <label class="field">Title (shown in bold at the top)
-              <input id="aDmTitle" maxlength="120" placeholder="Message from the staff team" autocapitalize="sentences">
+              <input id="aDmTitle" maxlength="120" placeholder="Message from you" autocapitalize="sentences">
             </label>
             <div class="dm-title-picks small">
               <span class="muted">Quick picks:</span>
-              <button type="button" class="chip" data-dmtitle="Message from the staff team">Message from the staff team</button>
+              <button type="button" class="chip" id="aDmNoTitle" data-dmtitle="" hidden>No title</button>
               <button type="button" class="chip" data-dmtitle="Message from {me}">Message from {me}</button>
               <button type="button" class="chip" data-dmtitle="Message from {me} (staff team)">Message from {me} (staff team)</button>
             </div>
             <p class="small muted">You can use <code>{me}</code> for your Roblox name, <code>{player}</code> for theirs and <code>{date}</code> for today's date. Your title is remembered for next time.</p>
+            <p class="small muted" id="aDmFooterNote" hidden>Your name isn't in this title, so it's shown in small text under the message.</p>
             <p class="small">Preview: <strong id="aDmPreview"></strong></p>
             <label class="field">Sent as a DM to the Discord account they linked with /verify
               <textarea id="aDm" rows="3" maxlength="1800" placeholder="Your message"></textarea>
@@ -511,6 +513,36 @@
           <div id="bulkProgress" class="small" hidden><progress id="bulkBar" max="1" value="0"></progress> <span id="bulkCount"></span></div>
           <ul id="bulkResults" class="list small"></ul>
           <p id="bulkResult" class="muted small"></p>
+        </section>
+        <section class="card" id="bbCard" data-perm="owner">
+          <h3>Bulk bans</h3>
+          <label class="field">Players to ban or unban (one per line, up to 50)
+            <textarea id="bbUsers" rows="5" placeholder="PlayerOne&#10;PlayerTwo" autocapitalize="off" spellcheck="false"></textarea>
+          </label>
+          <label class="field">Ban or unban
+            <select id="bbWhat"></select>
+          </label>
+          <label class="field" id="bbHoursBox">How long
+            <select id="bbHours">
+              <option value="1">1 hour</option>
+              <option value="24">1 day</option>
+              <option value="72">3 days</option>
+              <option value="168" selected>1 week</option>
+              <option value="336">2 weeks</option>
+              <option value="720">30 days</option>
+              <option value="0">Permanent</option>
+            </select>
+          </label>
+          <label class="field"><span id="bbReasonLabel">Reason (goes in the log)</span>
+            <textarea id="bbReason" rows="2" maxlength="300"></textarea>
+          </label>
+          <label class="field" id="bbMessageBox">Message they see (optional)
+            <textarea id="bbMessage" rows="2" maxlength="200"></textarea>
+          </label>
+          <label class="switch-row spaced" id="bbTellBox"><input type="checkbox" id="bbTell" checked> <span>Tell them on Discord (works if they've used /verify)</span></label>
+          <div class="buttons spaced"><button id="bbGo" type="button" class="danger">Ban everyone listed</button><button id="bbStop" type="button" hidden>Stop</button></div>
+          <div id="bbProgress" class="small" hidden><progress id="bbBar" max="1" value="0"></progress> <span id="bbCount" role="status"></span></div>
+          <ul id="bbResults" class="list small"></ul>
         </section>
         <section class="card" data-perm="lists">
           <h3>Group bans</h3>

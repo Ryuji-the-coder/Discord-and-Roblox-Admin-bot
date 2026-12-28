@@ -939,8 +939,14 @@ function dmPreview() {
   const meName = (me && (me.roblox || me.name)) || 'you';
   const player = currentUser || 'them';
   const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' });
-  const t = ($('aDmTitle').value.replace(/\s+/g, ' ').trim() || 'Message from the staff team');
-  $('aDmPreview').textContent = t.replace(/\{me\}/gi, meName).replace(/\{player\}/gi, player).replace(/\{date\}/gi, date);
+  const owner = Boolean(me && me.owner);
+  const typed = $('aDmTitle').value.replace(/\s+/g, ' ').trim();
+  const t = typed || (owner ? '' : 'Message from {me}');
+  const words = { me: meName, player, date };
+  $('aDmTitle').placeholder = owner ? 'No title: they just get your message' : `Message from ${meName}`;
+  $('aDmPreview').textContent = t ? t.replace(/\{(me|player|date)\}/gi, (_, k) => words[k.toLowerCase()]) : 'No title, just your message';
+  $('aDmNoTitle').hidden = !owner;
+  $('aDmFooterNote').hidden = owner || /\{me\}/i.test(t);
 }
 
 function wireDmTitle() {
@@ -1423,7 +1429,7 @@ async function loadOverview() {
 
   me = o.me;
   if ($('aDmTitle') && document.activeElement !== $('aDmTitle')) {
-    $('aDmTitle').value = (me && me.dmTitle) || 'Message from the staff team';
+    $('aDmTitle').value = (me && me.dmTitle) || '';
     dmPreview();
   }
   PERMS = o.permissions || [];

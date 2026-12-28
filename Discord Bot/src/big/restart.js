@@ -101,9 +101,15 @@ function onReady() {
  * Started by hand, nothing would try again, so a failing new update is undone straight away
  * and the old version started. Returns true if it's restarting.
  */
-function onFail(message, { rollback, exit = (code) => process.exit(code) } = {}) {
+function onFail(message, { rollback, blame = true, exit = (code) => process.exit(code) } = {}) {
   const s = readStatus();
   if (!s || s.state !== 'starting') return false;
+  if (!blame) {
+    // v52: no internet, Roblox or Discord down, or another copy already running: that isn't the new
+    // version's fault, so this try doesn't count and the old version isn't put back
+    writeStatus({ ...s, tries: Math.max(0, (Number(s.tries) || 0) - 1) });
+    return false;
+  }
   s.error = String(message).split('\n')[0].slice(0, 300);
   writeStatus(s);
   if (supervisor() === 'none' && s.copy && typeof rollback === 'function') {

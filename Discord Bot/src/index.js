@@ -83,16 +83,25 @@ function isBotProcess(pid) {
 
 function claimSingleInstance() {
   const pidFile = path.join(DATA_DIR, 'bot.pid');
-  try {
-    const other = Number(fs.readFileSync(pidFile, 'utf8'));
-    if (other && other !== process.pid && isBotProcess(other)) {
-      fail(`The bot is already running (process ${other}), maybe started automatically. Close this window, or double-click "Stop automatic start.command" first.`);
-    }
-  } catch {
-    // no pid file yet
-  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(pidFile, String(process.pid));
+  // v52: "wx" only works if the file isn't there, so two copies starting at the same moment can't both get in
+  for (let i = 0; ; i++) {
+    try {
+      fs.writeFileSync(pidFile, String(process.pid), { flag: 'wx' });
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST' || i >= 8) { fs.writeFileSync(pidFile, String(process.pid)); break; } // can't tell: carry on, as before
+      let text = '';
+      try { text = fs.readFileSync(pidFile, 'utf8'); } catch { continue; } // it has just gone: try again
+      const other = Number(text);
+      if (!text && i < 4) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); continue; } // another copy is writing it now
+      if (other && other !== process.pid && isBotProcess(other)) {
+        fail(`The bot is already running (process ${other}), maybe started automatically. Close this window, or double-click "Stop automatic start.command" first.`, { blame: false });
+      }
+      // Left by a copy that didn't stop cleanly. (Unless another copy replaced it while we were looking.)
+      try { if (fs.readFileSync(pidFile, 'utf8') === text) fs.rmSync(pidFile, { force: true }); } catch { /* gone */ }
+    }
+  }
   const release = () => {
     try {
       if (Number(fs.readFileSync(pidFile, 'utf8')) === process.pid) fs.unlinkSync(pidFile);
@@ -103,10 +112,22 @@ function claimSingleInstance() {
   process.on('exit', release);
 }
 
-function fail(message) {
-  try { require('./big/restart').onFail(message, { rollback: (name) => require('./big/ops').rollback(name) }); } catch { /* fine */ }
+/** blame: false when it isn't the bot's own fault (so an update isn't undone because of it). */
+function fail(message, { blame = true } = {}) {
+  try { require('./big/restart').onFail(message, { blame, rollback: (name) => require('./big/ops').rollback(name) }); } catch { /* fine */ }
   console.error(`\nSTOPPED: ${message}\n`);
   process.exit(1);
+}
+
+/** Roblox being down or busy (as opposed to it saying no). */
+const isOutage = (err) => err instanceof RobloxError && (!err.status || err.status === 429 || err.status >= 500);
+
+/** Why Discord didn't let the bot in. No internet used to be reported as a wrong token. */
+function failDiscord(err) {
+  const badToken = err.code === 'TokenInvalid' || err.status === 401 || /invalid token/i.test(err.message);
+  if (badToken) fail(`Discord rejected the bot token (${err.message}). Reset the token in the Discord Developer Portal and paste the new one into settings.txt.`);
+  const down = err.status === 429 || err.status >= 500 || /ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EPIPE|UND_ERR|AbortError|TimeoutError|timed? ?out|fetch failed|other side closed|socket|server response: (5\d\d|429)/i.test(`${err.code || ''} ${err.name || ''} ${err.message}`);
+  fail(`Couldn't connect to Discord (${err.message}). Check the internet connection, then start the bot again (the automatic start tries again by itself).`, { blame: !down });
 }
 
 async function checkRobloxLogin(roblox, config) {
@@ -114,7 +135,7 @@ async function checkRobloxLogin(roblox, config) {
   try {
     self = await roblox.getSelf();
   } catch (err) {
-    fail(err instanceof RobloxError ? err.message : `Roblox login check failed: ${err.message}`);
+    fail(err instanceof RobloxError ? err.message : `Roblox login check failed: ${err.message}`, { blame: !isOutage(err) });
   }
   if (config.botAccountUserId && String(self.id) !== config.botAccountUserId) {
     fail(
@@ -122,7 +143,7 @@ async function checkRobloxLogin(roblox, config) {
         'Copy the cookie while logged in as the BOT account. If you changed bot accounts, update BOT_ACCOUNT_USER_ID in settings.txt.',
     );
   }
-  const standing = await roblox.getBotStanding().catch((err) => fail(err.message));
+  const standing = await roblox.getBotStanding().catch((err) => fail(err.message, { blame: !isOutage(err) }));
   if (standing.rank === 0) {
     fail(`The Roblox account "${self.name}" is not a member of group ${config.groupId}. Add it to the group and give it a staff rank.`);
   }
@@ -142,6 +163,9 @@ async function main() {
   claimSingleInstance();
   // v49: settings.txt and the data folder: readable by this account only
   const secrets = require('./features/secrets').protect();
+  require('./jsonFile').cleanTemps(DATA_DIR); // v52: half-finished saves from a crash
+  const refreshed = require('./startup/macFiles').refresh(); // v52: the two start and stop files, on a Mac
+  if (refreshed.length) console.log(`Updated ${refreshed.join(' and ')}.`);
   if (secrets.settings === 'shared') console.warn("Note: settings.txt can be read by other accounts on this computer, and the bot couldn't change that. See START-HERE.md, Step 35.");
 
   const roblox = new RobloxClient({ cookie: config.cookie, groupId: config.groupId, apiKey: config.apiKey });
@@ -369,11 +393,11 @@ async function main() {
       try {
         await client.login(config.token);
       } catch (err2) {
-        fail(`Discord rejected the bot token (${err2.message}). Reset the token in the Discord Developer Portal and paste the new one into settings.txt.`);
+        failDiscord(err2);
       }
       return;
     }
-    fail(`Discord rejected the bot token (${err.message}). Reset the token in the Discord Developer Portal and paste the new one into settings.txt.`);
+    failDiscord(err);
   }
 }
 

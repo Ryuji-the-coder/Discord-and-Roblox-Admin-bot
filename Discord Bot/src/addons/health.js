@@ -41,6 +41,7 @@ async function runChecks(ctx) {
   if (ctx.roblox && typeof ctx.roblox.checkGroupKey === 'function') {
     out.groupkey = await ctx.roblox.checkGroupKey().catch(() => null);
     if (out.groupkey === false) out.errors.groupkey = (ctx.roblox.groupKey && ctx.roblox.groupKey.error) || 'The key was refused.';
+    if (out.groupkey === false) out.rawErrors.groupkey = { status: (ctx.roblox.groupKey && ctx.roblox.groupKey.status) || 0, message: out.errors.groupkey }; // v52.2: so an outage isn't called a broken key
   }
   return out;
 }
